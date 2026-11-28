@@ -9,7 +9,7 @@ import {
 import { inventory } from "../../../data/admin-mock";
 import { getInventories } from "../../../services/inventory/inventory.service";
 import type { InventoryItem } from "../../../types/api";
-import { Plus, ListChecks } from "lucide-react";
+import { Plus } from "lucide-react";
 
 const useMock = process.env.NEXT_PUBLIC_USE_MOCK_API !== "false";
 export default function InventoryPage() {
@@ -76,7 +76,7 @@ export default function InventoryPage() {
             {items.map((item) => (
               <div
                 className={`grid grid-cols-[1fr_auto_auto] gap-3 p-4 text-xs ${item.isLowStock ? "bg-[#fffdf5]" : ""}`}
-                key={item.productId}
+                key={`${item.warehouseId}-${item.productId}`}
               >
                 <span>
                   <b>{item.productName}</b>
@@ -106,7 +106,7 @@ export default function InventoryPage() {
             .map((item) => (
               <div
                 className="mt-3 rounded bg-[#f7faf5] p-3 text-xs"
-                key={item.productId}
+                key={`${item.warehouseId}-${item.productId}`}
               >
                 <b>{item.productName}</b>
                 <small className="block text-[#b45309]">

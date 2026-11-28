@@ -2,10 +2,21 @@ import apiClient from "../../lib/axios/client";
 import type { Category, CategoryRequest, PaginatedResponse } from "../../types/api";
 
 export async function getCategories(params: { search?: string; isActive?: boolean } = {}) {
-  const response = await apiClient.get<PaginatedResponse<Category>>("/api/categories", {
-    params: { page: 1, pageSize: 100, ...params },
+  const pageSize = 100;
+  const firstPageResponse = await apiClient.get<PaginatedResponse<Category>>("/api/categories", {
+    params: { page: 1, pageSize, ...params },
   });
-  return response.data;
+  const firstPage = firstPageResponse.data;
+  const items = [...firstPage.items];
+
+  for (let page = 2; page <= firstPage.totalPages; page += 1) {
+    const response = await apiClient.get<PaginatedResponse<Category>>("/api/categories", {
+      params: { page, pageSize, ...params },
+    });
+    items.push(...response.data.items);
+  }
+
+  return { ...firstPage, items };
 }
 
 export async function createCategory(request: CategoryRequest) {
