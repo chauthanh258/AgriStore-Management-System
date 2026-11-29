@@ -118,6 +118,7 @@ export default function StaffPage() {
   const canManageUsers = useMock || hasPermission("users.manage");
   const canAssignRoles = useMock || hasPermission("users.assign_roles");
   const canManageRolePermissions = useMock || hasPermission("roles.assign_permissions");
+  const actorIsAdmin = session?.roles.some((role) => role.toLowerCase() === "admin") ?? false;
   const [tab, setTab] = useState<"users" | "roles">("users");
   const [apiUsers, setApiUsers] = useState<UserResponse[] | null>(null);
   const [error, setError] = useState("");
@@ -518,6 +519,8 @@ export default function StaffPage() {
                   </td>
                   <td className="space-x-2 px-3 py-3">
                     {canManageUsers && (
+                      !user.roles.some((role) => role.toLowerCase() === "admin") || actorIsAdmin
+                    ) && (
                       <>
                         <IconButton label={`Sửa ${user.fullName}`} onClick={() => openEditUser(user)}>
                           <Edit className="h-4 w-4" />
@@ -528,13 +531,14 @@ export default function StaffPage() {
                         >
                           {user.isActive ? <UserX className="h-4 w-4" /> : <UserCheck className="h-4 w-4" />}
                         </IconButton>
-                        <IconButton
-                          label={`Xóa ${user.fullName}`}
-                          tone="danger"
-                          onClick={() => deleteUser(user)}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </IconButton>
+                        {canAssignRoles && (
+                          <IconButton
+                            label={`Xóa ${user.fullName}`}
+                            tone="danger"
+                            onClick={() => deleteUser(user)}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                        </IconButton>)}
                       </>
                     )}
                   </td>

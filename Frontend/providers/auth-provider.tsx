@@ -18,7 +18,14 @@ interface AuthContextValue {
   updateSession: (patch: Partial<AuthResponse>) => void;
   hasRole: (...roles: string[]) => boolean;
   hasPermission: (permissionCode: string) => boolean;
+  permissionLoading: boolean;
   permissionError: string | null;
+}
+
+interface PermissionResult {
+  requestKey: string;
+  codes: string[];
+  error: string | null;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -44,17 +51,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const portal: AuthPortal = pathname?.startsWith("/admin") ? "admin" : "user";
   const [session, setSession] = useState<AuthResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [permissionCodes, setPermissionCodes] = useState<string[]>([]);
-  const [permissionUserId, setPermissionUserId] = useState<string | null>(null);
-  const [permissionError, setPermissionError] = useState<string | null>(null);
+  const [permissionResult, setPermissionResult] = useState<PermissionResult | null>(null);
 
   useEffect(() => {
     let active = true;
     const restore = async () => {
       setSession(null);
-      setPermissionCodes([]);
-      setPermissionUserId(null);
-      setPermissionError(null);
+      setPermissionResult(null);
       setLoading(true);
       const stored = readStoredSession(portal);
       if (stored) {
@@ -76,31 +79,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [portal]);
 
   useEffect(() => {
-    const userId = session?.userId;
-    const accessToken = session?.accessToken;
-    if (!userId || !accessToken || session?.mustChangePassword) return;
+    const requestKey = session?.userId && session.accessToken && !session.mustChangePassword
+      ? `${session.userId}:${session.accessToken}`
+      : null;
+    if (!requestKey) return;
     let active = true;
     void getCurrentPermissions()
       .then((codes) => {
         if (!active) return;
-        setPermissionCodes(codes);
-        setPermissionUserId(userId);
-        setPermissionError(null);
+        setPermissionResult({ requestKey, codes, error: null });
       })
       .catch(() => {
         if (!active) return;
-        setPermissionCodes([]);
-        setPermissionUserId(userId);
-        setPermissionError("Không thể tải danh sách permission hiện tại.");
+        setPermissionResult({
+          requestKey,
+          codes: [],
+          error: "Không thể tải danh sách permission hiện tại."
+        });
       });
     return () => { active = false; };
   }, [session?.accessToken, session?.mustChangePassword, session?.userId]);
 
   const login = useCallback(async (email: string, password: string, loginPortal: AuthPortal) => {
     const nextSession = await loginRequest(email, password, loginPortal);
-    setPermissionCodes([]);
-    setPermissionUserId(null);
-    setPermissionError(null);
+    setPermissionResult(null);
     setSession(nextSession);
     return nextSession;
   }, []);
@@ -111,9 +113,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await logoutRequest(portal);
     } finally {
-      setPermissionCodes([]);
-      setPermissionUserId(null);
-      setPermissionError(null);
+      setPermissionResult(null);
       setSession(null);
     }
   }, [portal]);
@@ -138,12 +138,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const hasRole = useCallback((...roles: string[]) => Boolean(session?.roles.some((role) => roles.includes(role))), [session]);
   const hasPermission = useCallback(
     (permissionCode: string) => Boolean(
-      session &&
-      permissionUserId === session.userId &&
-      permissionCodes.includes(permissionCode)
+      permissionResult?.requestKey === `${session?.userId}:${session?.accessToken}` &&
+      permissionResult.codes.includes(permissionCode)
     ),
-    [permissionCodes, permissionUserId, session]
+    [permissionResult, session?.accessToken, session?.userId]
   );
+  const permissionRequestKey = session?.userId && session.accessToken && !session.mustChangePassword
+    ? `${session.userId}:${session.accessToken}`
+    : null;
+  const permissionLoading = Boolean(
+    permissionRequestKey &&
+    permissionResult?.requestKey !== permissionRequestKey
+  );
+  const permissionError = permissionResult?.requestKey === permissionRequestKey
+    ? permissionResult.error
+    : null;
   const value = useMemo(() => ({
     session,
     loading,
@@ -154,8 +163,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     updateSession,
     hasRole,
     hasPermission,
+    permissionLoading,
     permissionError
-  }), [changePassword, hasPermission, hasRole, loading, login, logout, permissionError, register, session, updateSession]);
+  }), [changePassword, hasPermission, hasRole, loading, login, logout, permissionError, permissionLoading, register, session, updateSession]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
