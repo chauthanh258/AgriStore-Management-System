@@ -296,6 +296,59 @@ public sealed class UserService(
         return UserServiceResult<UserResponse>.Success(await MapUserAsync(user));
     }
 
+    public async Task<UserServiceResult<UserResponse>> DeleteAsync(
+        Guid id,
+        Guid actorId,
+        IReadOnlyCollection<string> actorRoles,
+        CancellationToken cancellationToken)
+    {
+        if (id == actorId)
+        {
+            return UserServiceResult<UserResponse>.Failure(400, "Không thể xóa tài khoản của chính mình.");
+        }
+
+        var user = await userManager.FindByIdAsync(id.ToString());
+        if (user is null)
+        {
+            return UserServiceResult<UserResponse>.Failure(404, "Không tìm thấy user.");
+        }
+
+        var targetRoles = await userManager.GetRolesAsync(user);
+        var targetIsAdmin = targetRoles.Contains(SystemRoles.Admin, StringComparer.OrdinalIgnoreCase);
+        var actorIsAdmin = actorRoles.Contains(SystemRoles.Admin, StringComparer.OrdinalIgnoreCase);
+        if (targetIsAdmin && !actorIsAdmin)
+        {
+            return UserServiceResult<UserResponse>.Failure(403, "Manager không được xóa tài khoản Admin.");
+        }
+
+        if (targetIsAdmin &&
+            (await userManager.GetUsersInRoleAsync(SystemRoles.Admin)).Count <= 1)
+        {
+            return UserServiceResult<UserResponse>.Failure(409, "Không thể xóa tài khoản Admin cuối cùng.");
+        }
+
+        var response = await MapUserAsync(user);
+        try
+        {
+            var deleteResult = await userManager.DeleteAsync(user);
+            return deleteResult.Succeeded
+                ? UserServiceResult<UserResponse>.Success(response)
+                : UserServiceResult<UserResponse>.Failure(
+                    400,
+                    deleteResult.Errors.Select(error => error.Description).ToArray());
+        }
+        catch (DbUpdateException exception) when (
+            exception.InnerException is PostgresException
+            {
+                SqlState: PostgresErrorCodes.ForeignKeyViolation
+            })
+        {
+            return UserServiceResult<UserResponse>.Failure(
+                409,
+                "Không thể xóa user do dữ liệu liên quan chưa cho phép xóa.");
+        }
+    }
+
     public async Task<UserServiceResult<UserRolesResponse>> GetRolesAsync(
         Guid id,
         CancellationToken cancellationToken)

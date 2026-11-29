@@ -1,5 +1,5 @@
 @AgriStore.Api_HostAddress = http://localhost:5274
-@productId = 00000000-0000-0000-0000-000000000000
+@productId = 60000000-0000-0000-0000-000000000001
 @reviewId = 00000000-0000-0000-0000-000000000000
 @customerToken = paste-customer-access-token-here
 @managerToken = paste-manager-access-token-here

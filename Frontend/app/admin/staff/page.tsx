@@ -13,12 +13,11 @@ import { users as mockUsers } from "../../../data/admin-mock";
 import { useAuth } from "../../../providers/auth-provider";
 import {
   createStaffAccount,
+  deleteUserById,
   getUserById,
-  getUserRoles,
   getUsers,
   setUserStatus,
-  updateUser,
-  updateUserRoles
+  updateUser
 } from "../../../services/users/user.service";
 import {
   getPermissions,
@@ -31,15 +30,15 @@ import type {
   Role,
   UpdateRolePermissionsRequest,
   UpdateUserRequest,
-  UpdateUserRolesRequest,
   UserResponse
 } from "../../../types/api";
 import type { AdminUser } from "../../../types/admin";
-import { Plus, Edit, Trash2, UserCheck, UserX, UserCog } from "lucide-react";
+import { Plus, Edit, Trash2, UserCheck, UserX } from "lucide-react";
 
 const useMock = process.env.NEXT_PUBLIC_USE_MOCK_API !== "false";
 
 const SYSTEM_ROLES = ["Admin", "Manager", "Staff", "Customer"] as const;
+const STAFF_LIST_ROLES = ["Admin", "Manager", "Staff"] as const;
 const MOCK_PERMISSIONS: Permission[] = [
   { code: "users.read", name: "Xem người dùng", description: null, module: "users", action: "read" },
   { code: "users.manage", name: "Quản lý người dùng", description: null, module: "users", action: "manage" },
@@ -119,6 +118,7 @@ export default function StaffPage() {
   const canManageUsers = useMock || hasPermission("users.manage");
   const canAssignRoles = useMock || hasPermission("users.assign_roles");
   const canManageRolePermissions = useMock || hasPermission("roles.assign_permissions");
+  const actorIsAdmin = session?.roles.some((role) => role.toLowerCase() === "admin") ?? false;
   const [tab, setTab] = useState<"users" | "roles">("users");
   const [apiUsers, setApiUsers] = useState<UserResponse[] | null>(null);
   const [error, setError] = useState("");
@@ -131,11 +131,9 @@ export default function StaffPage() {
   const [staffRole, setStaffRole] = useState<"Manager" | "Staff">("Staff");
   const [createdAccount, setCreatedAccount] = useState<{ email: string; temporaryPassword: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
-
-  // Role assignment modal
-  const [roleModal, setRoleModal] = useState(false);
-  const [roleUser, setRoleUser] = useState<UserResponse | null>(null);
-  const [userRoles, setUserRoles] = useState<string[]>([]);
+  const [deleteTarget, setDeleteTarget] = useState<UserResponse | null>(null);
+  const [deleteSubmitting, setDeleteSubmitting] = useState(false);
+  const [deleteSuccess, setDeleteSuccess] = useState<string | null>(null);
   const [permissionRoles, setPermissionRoles] = useState<Role[]>([]);
   const [permissionCatalog, setPermissionCatalog] = useState<Permission[]>([]);
   const [permissionRoleId, setPermissionRoleId] = useState("");
@@ -148,6 +146,9 @@ export default function StaffPage() {
   // Combine API users with mock users (converted to UserResponse)
   const mockUsersConverted = mockUsers.map(toUserResponse);
   const currentUsers = apiUsers ?? (useMock ? mockUsersConverted : []);
+  const staffUsers = currentUsers.filter((user) =>
+    STAFF_LIST_ROLES.some((role) => user.roles.includes(role))
+  );
 
   // Load users
   const loadUsers = useCallback(async () => {
@@ -340,52 +341,46 @@ export default function StaffPage() {
     }
   }
 
-  async function deleteUser(user: UserResponse) {
-    if (!window.confirm(`Xóa nhân viên "${user.fullName}"?`)) return;
+  function deleteUser(user: UserResponse) {
+    setError("");
+    setDeleteTarget(user);
+  }
+
+  async function confirmDeleteUser() {
+    if (!deleteTarget) return;
+    const deletedUser = deleteTarget;
+    setDeleteSubmitting(true);
+    setError("");
     try {
-      // Soft delete via deactivation
-      await setUserStatus(user.id, false);
-      await loadUsers();
+      if (useMock && deletedUser.id.startsWith("user-")) {
+        setApiUsers((previous) =>
+          (previous ?? mockUsersConverted).filter((user) => user.id !== deletedUser.id)
+        );
+      } else {
+        await deleteUserById(deletedUser.id);
+        await loadUsers();
+      }
+      setDeleteTarget(null);
+      setDeleteSuccess(deletedUser.fullName);
     } catch (actionError) {
       setError(errorMessage(actionError));
+    } finally {
+      setDeleteSubmitting(false);
     }
   }
 
   // --- Role Management Operations ---
 
-  async function openRoleModal(user: UserResponse) {
-    try {
-      const rolesData = useMock ? { userId: user.id, roles: user.roles } : await getUserRoles(user.id);
-      setRoleUser(user);
-      setUserRoles(rolesData.roles);
-      setError("");
-      setRoleModal(true);
-    } catch (loadError) {
-      setError(errorMessage(loadError));
-    }
-  }
-
-  async function saveUserRoles() {
-    if (!roleUser) return;
-    try {
-      const request: UpdateUserRolesRequest = { roles: userRoles };
-      if (useMock) {
-        // Update mock data
-        setApiUsers((prev) => prev?.map((u) => (u.id === roleUser.id ? { ...u, roles: userRoles } : u)) ?? []);
-      } else {
-        await updateUserRoles(roleUser.id, request);
-      }
-      setRoleModal(false);
-      await loadUsers();
-    } catch (submitError) {
-      setError(errorMessage(submitError));
-    }
-  }
-
   function toggleUserRole(role: string) {
-    setUserRoles((current) =>
-      current.includes(role) ? current.filter((r) => r !== role) : [...current, role]
-    );
+    setUserForm((current) => {
+      const currentRoles = current.roles ?? [];
+      return {
+        ...current,
+        roles: currentRoles.includes(role)
+          ? currentRoles.filter((item) => item !== role)
+          : [...currentRoles, role]
+      };
+    });
   }
 
   async function selectPermissionRole(roleId: string) {
@@ -500,7 +495,7 @@ export default function StaffPage() {
                 </td>
               </tr>
             ) : (
-              currentUsers.map((user) => (
+              staffUsers.map((user) => (
                 <tr className="hover:bg-[#f8fbf7]" key={user.id}>
                   <td className="px-3 py-3">
                     <b>{user.fullName}</b>
@@ -524,6 +519,8 @@ export default function StaffPage() {
                   </td>
                   <td className="space-x-2 px-3 py-3">
                     {canManageUsers && (
+                      !user.roles.some((role) => role.toLowerCase() === "admin") || actorIsAdmin
+                    ) && (
                       <>
                         <IconButton label={`Sửa ${user.fullName}`} onClick={() => openEditUser(user)}>
                           <Edit className="h-4 w-4" />
@@ -534,26 +531,22 @@ export default function StaffPage() {
                         >
                           {user.isActive ? <UserX className="h-4 w-4" /> : <UserCheck className="h-4 w-4" />}
                         </IconButton>
-                        <IconButton
-                          label={`Xóa ${user.fullName}`}
-                          tone="danger"
-                          onClick={() => deleteUser(user)}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </IconButton>
+                        {canAssignRoles && (
+                          <IconButton
+                            label={`Xóa ${user.fullName}`}
+                            tone="danger"
+                            onClick={() => deleteUser(user)}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                        </IconButton>)}
                       </>
-                    )}
-                    {canAssignRoles && (
-                      <IconButton label={`Phân vai trò ${user.fullName}`} onClick={() => openRoleModal(user)}>
-                        <UserCog className="h-4 w-4" />
-                      </IconButton>
                     )}
                   </td>
                 </tr>
               ))
             )}
           </DataTable>
-          {!loading && currentUsers.length === 0 && (
+          {!loading && staffUsers.length === 0 && (
             <div className="mt-4 text-center text-[#66736a] text-sm">Chưa có nhân viên nào.</div>
           )}
         </div>
@@ -702,24 +695,21 @@ export default function StaffPage() {
                   {session?.roles.includes("Admin") && <option value="Manager">Manager</option>}
                 </select>
               )}
-              {editingUser && <>
-              <select
-                multiple
-                className="mt-1 w-full rounded-lg border p-3"
-                value={userForm.roles ?? []}
-                onChange={(event) => {
-                  const selected = Array.from(event.target.selectedOptions, (option) => option.value);
-                  setUserForm({ ...userForm, roles: selected });
-                }}
-              >
-                {SYSTEM_ROLES.map((role) => (
-                  <option key={role} value={role}>
-                    {role}
-                  </option>
-                ))}
-              </select>
-              <small className="block text-[10px] text-[#66736a] mt-1">Giữ Ctrl/Cmd để chọn nhiều</small>
-              </>}
+              {editingUser && (
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  {SYSTEM_ROLES.map((role) => (
+                    <label key={role} className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={(userForm.roles ?? []).includes(role)}
+                        onChange={() => toggleUserRole(role)}
+                        className="h-4 w-4 rounded border-[#dfe8dd] text-[#006948] focus:ring-[#9bd2b9]"
+                      />
+                      <span>{role}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
             </label>}
             <label className="text-xs sm:col-span-2 flex items-center gap-2">
               <input
@@ -770,46 +760,60 @@ export default function StaffPage() {
         </AdminModal>
       )}
 
-      {/* Role Assignment Modal */}
-      {roleModal && roleUser && (
+      {deleteTarget && (
         <AdminModal
-          title={`Phân quyền: ${roleUser.fullName}`}
-          description="Chọn các vai trò cho nhân viên này."
-          onClose={() => setRoleModal(false)}
+          title="Xác nhận xóa nhân viên"
+          description="Thao tác này sẽ xóa vĩnh viễn tài khoản và không thể hoàn tác."
+          onClose={() => {
+            if (!deleteSubmitting) setDeleteTarget(null);
+          }}
           footer={
             <>
-              <button type="button" className="rounded-lg border px-4 py-2 text-xs" onClick={() => setRoleModal(false)}>
+              <button
+                type="button"
+                className="rounded-lg border px-4 py-2 text-xs"
+                onClick={() => setDeleteTarget(null)}
+                disabled={deleteSubmitting}
+              >
                 Hủy
               </button>
               <button
                 type="button"
-                onClick={saveUserRoles}
-                className="rounded-lg bg-[#006948] px-4 py-2 text-xs font-bold text-white"
+                onClick={() => void confirmDeleteUser()}
+                disabled={deleteSubmitting}
+                className="rounded-lg bg-red-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
               >
-                Lưu phân quyền
+                {deleteSubmitting ? "Đang xóa..." : "Xóa vĩnh viễn"}
               </button>
             </>
           }
         >
           <div className="space-y-3">
-            {SYSTEM_ROLES.map((role) => (
-              <label key={role} className="flex items-center gap-3 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={userRoles.includes(role)}
-                  onChange={() => toggleUserRole(role)}
-                  className="h-4 w-4 rounded border-[#dfe8dd] text-[#006948] focus:ring-[#9bd2b9]"
-                />
-                <span className="text-sm font-medium">{role}</span>
-                <span className="text-[10px] text-[#66736a] ml-auto">
-                  {role === "Admin" && "Quyền truy cập toàn hệ thống"}
-                  {role === "Manager" && "Quản lý kho, đơn hàng, nhân viên"}
-                  {role === "Staff" && "Xử lý đơn hàng, POS, nhập xuất kho"}
-                  {role === "Customer" && "Khách hàng mua hàng online"}
-                </span>
-              </label>
-            ))}
+            <p>Bạn sắp xóa tài khoản nhân viên:</p>
+            <p className="rounded-lg bg-red-50 p-3 font-semibold text-red-700">{deleteTarget.fullName}</p>
+            {error && <div role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
           </div>
+        </AdminModal>
+      )}
+      {deleteSuccess && (
+        <AdminModal
+          title="Xóa nhân viên thành công"
+          description="Tài khoản đã được xóa khỏi hệ thống."
+          onClose={() => setDeleteSuccess(null)}
+          footer={
+            <button
+              type="button"
+              className="rounded-lg bg-[#006948] px-4 py-2 text-xs font-bold text-white"
+              onClick={() => setDeleteSuccess(null)}
+            >
+              Đóng
+            </button>
+          }
+        >
+          <p>
+            Đã xóa tài khoản <strong>{deleteSuccess}</strong>.
+          </p>
+          {error && <div role="alert" className="mt-3 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800">{error}</div>}
         </AdminModal>
       )}
     </>
