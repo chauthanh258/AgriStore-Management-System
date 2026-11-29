@@ -1,4 +1,3 @@
-import { AdminShell } from "../../components/admin/admin-shell";
 import { AdminGuard } from "../../components/auth/admin-guard";
 export default function AdminLayout({
   children
@@ -6,8 +5,6 @@ export default function AdminLayout({
   children: React.ReactNode;
 }) {
   return (
-    <AdminGuard>
-      <AdminShell>{children}</AdminShell>
-    </AdminGuard>
+    <AdminGuard>{children}</AdminGuard>
   );
 }

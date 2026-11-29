@@ -3,10 +3,12 @@ import type { ReactNode } from "react";
 
 export function AuthShell({
   children,
-  mode
+  mode,
+  portal = "user",
 }: {
   children: ReactNode;
   mode: "login" | "register";
+  portal?: "user" | "admin";
 }) {
   return (
     <main
@@ -15,13 +17,14 @@ export function AuthShell({
     >
       <div className="absolute -left-24 -top-24 h-72 w-72 rounded-full bg-[#b8f2d5] opacity-70 blur-3xl" />
       <div className="absolute -bottom-28 -right-20 h-80 w-80 rounded-full bg-[#ffd5a8] opacity-70 blur-3xl" />
-      <div className="relative mx-auto grid min-h-screen max-w-6xl items-center gap-8 px-5 py-8 lg:grid-cols-[1fr_480px] lg:px-10">
-        <section className="hidden min-h-[620px] flex-col justify-between rounded-[2rem] bg-[#006948] p-10 text-white shadow-xl lg:flex">
-          <div>
-            <Link href="/" className="flex items-center gap-3">
-              <span className="grid h-12 w-12 place-items-center rounded-2xl bg-[#a7f3d0] text-2xl text-[#006948]">
-                ✦
-              </span>
+      <div className={`relative mx-auto grid min-h-screen max-w-6xl items-center gap-8 px-5 py-8 ${portal === "admin" ? "" : "lg:grid-cols-[1fr_480px] lg:px-10"}`}>
+        {portal === "user" && (
+          <section className="hidden min-h-[620px] flex-col justify-between rounded-[2rem] bg-[#006948] p-10 text-white shadow-xl lg:flex">
+            <div>
+              <Link href="/" className="flex items-center gap-3">
+                <span className="grid h-12 w-12 place-items-center rounded-2xl bg-[#a7f3d0] text-2xl text-[#006948]">
+                  ✦
+                </span>
               <span>
                 <b className="block text-2xl">AgriStore</b>
                 <small className="text-[#b8f2d5]">
@@ -57,7 +60,7 @@ export function AuthShell({
               <b className="block text-xl">24/7</b>Hỗ trợ
             </div>
           </div>
-        </section>
+        </section>)}
         <section className="mx-auto w-full max-w-[480px] rounded-[2rem] border border-[#dfe8dd] bg-white/95 p-6 shadow-xl sm:p-9">
           <div className="mb-6 flex items-center justify-between lg:hidden">
             <Link href="/" className="font-bold text-[#006948]">

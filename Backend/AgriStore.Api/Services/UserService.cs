@@ -2,8 +2,10 @@ using AgriStore.Api.Data;
 using AgriStore.Api.Domain.Entities;
 using AgriStore.Api.DTOs.Users;
 using AgriStore.Api.Security;
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace AgriStore.Api.Services;
 
@@ -13,6 +15,96 @@ public sealed class UserService(
     RoleManager<ApplicationRole> roleManager) : IUserService
 {
     private const int MaxPageSize = 100;
+    private const string TemporaryPasswordCharacters = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
+
+    public async Task<UserServiceResult<StaffAccountCreatedResponse>> CreateStaffAccountAsync(
+        CreateStaffAccountRequest request,
+        IReadOnlyCollection<string> actorRoles,
+        CancellationToken cancellationToken)
+    {
+        var actorIsAdmin = actorRoles.Contains(SystemRoles.Admin, StringComparer.OrdinalIgnoreCase);
+        var actorIsManager = actorRoles.Contains(SystemRoles.Manager, StringComparer.OrdinalIgnoreCase);
+        if (!actorIsAdmin && !actorIsManager)
+        {
+            return UserServiceResult<StaffAccountCreatedResponse>.Failure(403, "Chỉ Admin hoặc Manager được tạo tài khoản nhân viên.");
+        }
+
+        var role = request.Role.Trim();
+        if (role.Equals(SystemRoles.Admin, StringComparison.OrdinalIgnoreCase) ||
+            role.Equals(SystemRoles.Customer, StringComparison.OrdinalIgnoreCase) ||
+            !role.Equals(SystemRoles.Manager, StringComparison.OrdinalIgnoreCase) &&
+            !role.Equals(SystemRoles.Staff, StringComparison.OrdinalIgnoreCase))
+        {
+            return UserServiceResult<StaffAccountCreatedResponse>.Failure(400, "Chỉ được tạo tài khoản Manager hoặc Staff.");
+        }
+
+        if (!actorIsAdmin && !role.Equals(SystemRoles.Staff, StringComparison.OrdinalIgnoreCase))
+        {
+            return UserServiceResult<StaffAccountCreatedResponse>.Failure(403, "Manager chỉ được tạo tài khoản Staff.");
+        }
+
+        var email = request.Email.Trim();
+        if (await userManager.FindByEmailAsync(email) is not null)
+        {
+            return UserServiceResult<StaffAccountCreatedResponse>.Failure(409, "Email đã được sử dụng.");
+        }
+
+        if (!await roleManager.RoleExistsAsync(role))
+        {
+            return UserServiceResult<StaffAccountCreatedResponse>.Failure(500, $"Role {role} chưa được khởi tạo.");
+        }
+
+        var temporaryPassword = GenerateTemporaryPassword();
+        var user = new ApplicationUser
+        {
+            UserName = email,
+            Email = email,
+            FullName = request.FullName.Trim(),
+            PhoneNumber = string.IsNullOrWhiteSpace(request.PhoneNumber) ? null : request.PhoneNumber.Trim(),
+            IsActive = true,
+            MustChangePassword = true,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            var createResult = await userManager.CreateAsync(user, temporaryPassword);
+            if (!createResult.Succeeded)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return UserServiceResult<StaffAccountCreatedResponse>.Failure(
+                    400,
+                    createResult.Errors.Select(error => error.Description).ToArray());
+            }
+
+            var roleResult = await userManager.AddToRoleAsync(user, role);
+            if (!roleResult.Succeeded)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return UserServiceResult<StaffAccountCreatedResponse>.Failure(
+                    500,
+                    roleResult.Errors.Select(error => error.Description).ToArray());
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (
+            exception.InnerException is PostgresException
+            {
+                SqlState: PostgresErrorCodes.UniqueViolation
+            })
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return UserServiceResult<StaffAccountCreatedResponse>.Failure(
+                409,
+                "Email đã được sử dụng.");
+        }
+
+        var response = await MapUserAsync(user);
+        return UserServiceResult<StaffAccountCreatedResponse>.Created(
+            new StaffAccountCreatedResponse(response, temporaryPassword));
+    }
 
     public async Task<UserListResponse> GetPagedAsync(
         UserListQuery query,
@@ -426,6 +518,26 @@ public sealed class UserService(
         .Select(role => role.Trim())
         .Distinct(StringComparer.OrdinalIgnoreCase)
         .ToArray();
+
+    private static string GenerateTemporaryPassword()
+    {
+        var password = new char[16];
+        password[0] = "ABCDEFGHJKLMNPQRSTUVWXYZ"[RandomNumberGenerator.GetInt32(24)];
+        password[1] = "23456789"[RandomNumberGenerator.GetInt32(8)];
+        for (var index = 2; index < password.Length; index++)
+        {
+            password[index] = TemporaryPasswordCharacters[
+                RandomNumberGenerator.GetInt32(TemporaryPasswordCharacters.Length)];
+        }
+
+        for (var index = password.Length - 1; index > 0; index--)
+        {
+            var swapIndex = RandomNumberGenerator.GetInt32(index + 1);
+            (password[index], password[swapIndex]) = (password[swapIndex], password[index]);
+        }
+
+        return new string(password);
+    }
 
     private async Task<IReadOnlyCollection<UserResponse>> MapUsersAsync(IEnumerable<ApplicationUser> users)
     {

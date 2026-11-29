@@ -749,8 +749,6 @@ export default function ProductsAdminPage() {
                         height={200}
                         src={image.imageUrl}
                         alt=""
-                        width={400}
-                        height={400}
                         unoptimized
                         className={`aspect-square w-full rounded-lg object-cover ${image.isMain ? "ring-2 ring-[#006948]" : ""}`}
                       />
@@ -777,8 +775,6 @@ export default function ProductsAdminPage() {
                         height={200}
                         src={URL.createObjectURL(file)}
                         alt=""
-                        width={400}
-                        height={400}
                         unoptimized
                         className={`aspect-square w-full rounded-lg object-cover opacity-70 ${newMainIndex === index ? "ring-2 ring-[#006948]" : ""}`}
                       />

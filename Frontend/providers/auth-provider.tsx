@@ -2,14 +2,16 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
+import { usePathname } from "next/navigation";
 import { changePassword as changePasswordRequest, login as loginRequest, logout as logoutRequest, refreshSession, register as registerRequest } from "../services/auth/auth.service";
+import type { AuthPortal } from "../services/auth/auth.service";
 import { getCurrentPermissions } from "../services/roles/permission.service";
 import type { AuthResponse, RegisterRequest, RegisterResponse } from "../types/api";
 
 interface AuthContextValue {
   session: AuthResponse | null;
   loading: boolean;
-  login: (email: string, password: string) => Promise<AuthResponse>;
+  login: (email: string, password: string, portal: AuthPortal) => Promise<AuthResponse>;
   register: (request: RegisterRequest) => Promise<RegisterResponse>;
   logout: () => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
@@ -21,19 +23,25 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-function readStoredSession() {
+function getSessionStorageKey(portal: AuthPortal) {
+  return `agristore_${portal}_auth_session`;
+}
+
+function readStoredSession(portal: AuthPortal) {
   if (typeof window === "undefined") return null;
-  const raw = window.localStorage.getItem("agristore_auth_session");
+  const raw = window.localStorage.getItem(getSessionStorageKey(portal));
   if (!raw) return null;
   try {
     return JSON.parse(raw) as AuthResponse;
   } catch {
-    window.localStorage.removeItem("agristore_auth_session");
+    window.localStorage.removeItem(getSessionStorageKey(portal));
     return null;
   }
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const portal: AuthPortal = pathname?.startsWith("/admin") ? "admin" : "user";
   const [session, setSession] = useState<AuthResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [permissionCodes, setPermissionCodes] = useState<string[]>([]);
@@ -43,14 +51,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true;
     const restore = async () => {
-      const stored = readStoredSession();
+      setSession(null);
+      setPermissionCodes([]);
+      setPermissionUserId(null);
+      setPermissionError(null);
+      setLoading(true);
+      const stored = readStoredSession(portal);
       if (stored) {
         if (active) setSession(stored);
         if (active) setLoading(false);
         return;
       }
       try {
-        const refreshed = await refreshSession();
+        const refreshed = await refreshSession(portal);
         if (active) setSession(refreshed);
       } catch {
         if (active) setSession(null);
@@ -60,12 +73,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
     void restore();
     return () => { active = false; };
-  }, []);
+  }, [portal]);
 
   useEffect(() => {
     const userId = session?.userId;
     const accessToken = session?.accessToken;
-    if (!userId || !accessToken) return;
+    if (!userId || !accessToken || session?.mustChangePassword) return;
     let active = true;
     void getCurrentPermissions()
       .then((codes) => {
@@ -81,10 +94,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setPermissionError("Không thể tải danh sách permission hiện tại.");
       });
     return () => { active = false; };
-  }, [session?.accessToken, session?.userId]);
+  }, [session?.accessToken, session?.mustChangePassword, session?.userId]);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const nextSession = await loginRequest(email, password);
+  const login = useCallback(async (email: string, password: string, loginPortal: AuthPortal) => {
+    const nextSession = await loginRequest(email, password, loginPortal);
     setPermissionCodes([]);
     setPermissionUserId(null);
     setPermissionError(null);
@@ -95,21 +108,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const register = useCallback((request: RegisterRequest) => registerRequest(request), []);
 
   const logout = useCallback(async () => {
-    await logoutRequest();
-    setPermissionCodes([]);
-    setPermissionUserId(null);
-    setPermissionError(null);
-    setSession(null);
-  }, []);
-  const changePassword = useCallback((currentPassword: string, newPassword: string) => changePasswordRequest({ currentPassword, newPassword }), []);
+    try {
+      await logoutRequest(portal);
+    } finally {
+      setPermissionCodes([]);
+      setPermissionUserId(null);
+      setPermissionError(null);
+      setSession(null);
+    }
+  }, [portal]);
+  const changePassword = useCallback(async (currentPassword: string, newPassword: string) => {
+    await changePasswordRequest({ currentPassword, newPassword });
+    setSession((current) => {
+      if (!current) return current;
+      const next = { ...current, mustChangePassword: false };
+      window.localStorage.setItem(getSessionStorageKey(portal), JSON.stringify(next));
+      return next;
+    });
+  }, [portal]);
   const updateSession = useCallback((patch: Partial<AuthResponse>) => {
     setSession((current) => {
       if (!current) return current;
       const next = { ...current, ...patch };
-      window.localStorage.setItem("agristore_auth_session", JSON.stringify(next));
+      window.localStorage.setItem(getSessionStorageKey(portal), JSON.stringify(next));
       return next;
     });
-  }, []);
+  }, [portal]);
 
   const hasRole = useCallback((...roles: string[]) => Boolean(session?.roles.some((role) => roles.includes(role))), [session]);
   const hasPermission = useCallback(

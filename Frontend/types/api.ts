@@ -450,6 +450,7 @@ export interface AuthResponse {
   email: string;
   fullName: string;
   roles: string[];
+  mustChangePassword: boolean;
 }
 
 export interface RegisterRequest {
@@ -457,6 +458,18 @@ export interface RegisterRequest {
   email: string;
   phoneNumber: string;
   password: string;
+}
+
+export interface CreateStaffAccountRequest {
+  fullName: string;
+  email: string;
+  phoneNumber?: string;
+  role: "Manager" | "Staff";
+}
+
+export interface StaffAccountCreatedResponse {
+  user: UserResponse;
+  temporaryPassword: string;
 }
 
 export interface RegisterResponse {

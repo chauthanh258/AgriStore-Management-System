@@ -49,6 +49,7 @@ public sealed class ApiTestFactory : WebApplicationFactory<Program>
             {
                 ["ConnectionStrings:DefaultConnection"] = "Host=localhost;Database=agristore-tests",
                 ["Jwt:Key"] = TestJwtKey,
+                ["Jwt:RefreshCookieSecure"] = "false",
                 ["Jwt:Issuer"] = TestJwtIssuer,
                 ["Jwt:Audience"] = TestJwtAudience
             });
@@ -417,14 +418,19 @@ internal sealed class TestAuthHandler(
 
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
     {
-        var role = Request.Headers.TryGetValue("X-Test-Role", out var requestedRole)
-            ? requestedRole.ToString()
-            : "Staff";
-        var claims = new[]
+        var userId = Request.Headers.TryGetValue("X-Test-User-Id", out var requestedUserId) &&
+                     Guid.TryParse(requestedUserId, out var parsedUserId)
+            ? parsedUserId
+            : Guid.NewGuid();
+        var roles = Request.Headers.TryGetValue("X-Test-Roles", out var requestedRoles)
+            ? requestedRoles.ToString().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            : [Request.Headers.TryGetValue("X-Test-Role", out var requestedRole)
+                ? requestedRole.ToString()
+                : "Staff"];
+        var claims = new List<Claim>
         {
-            new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()),
+            new Claim(ClaimTypes.NameIdentifier, userId.ToString()),
             new Claim(ClaimTypes.Name, "api-test"),
-            new Claim(ClaimTypes.Role, role)
         };
         claims.AddRange(roles.Select(role => new Claim(ClaimTypes.Role, role)));
         var identity = new ClaimsIdentity(claims, SchemeName);

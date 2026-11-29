@@ -43,7 +43,7 @@ export function AdminAccountMenu() {
   const handleLogout = async () => {
     setOpen(false);
     await logout();
-    window.location.replace("/dang-nhap");
+    window.location.replace("/admin/login");
   };
   return (
     <div className="relative" ref={ref}>

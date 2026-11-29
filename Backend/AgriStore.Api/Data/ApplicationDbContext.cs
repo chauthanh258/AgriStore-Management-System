@@ -55,6 +55,7 @@ public class ApplicationDbContext : IdentityDbContext<
             entity.ToTable("Users");
             entity.Property(user => user.FullName).HasMaxLength(200).IsRequired();
             entity.Property(user => user.Avatar).HasMaxLength(500);
+            entity.Property(user => user.MustChangePassword).HasDefaultValue(false);
             entity.Property(user => user.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
             entity.HasIndex(user => user.Email).IsUnique();
         });
@@ -239,6 +240,8 @@ public class ApplicationDbContext : IdentityDbContext<
             entity.Property(item => item.Status).HasMaxLength(30).IsRequired();
             entity.Property(item => item.TotalAmount).HasPrecision(18, 2);
             entity.HasIndex(item => item.Code).IsUnique();
+            entity.HasIndex(item => new { item.Status, item.OrderDate, item.Id })
+                .HasDatabaseName("IX_PurchaseOrders_Status_OrderDate_Id");
             entity.HasOne<Supplier>().WithMany().HasForeignKey(item => item.SupplierId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<Warehouse>().WithMany().HasForeignKey(item => item.WarehouseId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(item => item.CreatedBy).OnDelete(DeleteBehavior.SetNull);

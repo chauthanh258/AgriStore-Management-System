@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useState } from "react";
 import { useAuth } from "../../providers/auth-provider";
 import { getAuthError } from "./auth-error";
+import type { AuthPortal } from "../../services/auth/auth.service";
 
-export function LoginForm() {
+export function LoginForm({ portal = "user" }: { portal?: AuthPortal }) {
   const { login } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -17,25 +18,19 @@ export function LoginForm() {
     setError("");
     setLoading(true);
     try {
-      const session = await login(email, password);
+      const session = await login(email, password, portal);
       const returnUrl = new URLSearchParams(window.location.search).get(
         "returnUrl"
       );
       const safeReturnUrl =
+        portal === "admin" &&
         returnUrl?.startsWith("/admin") &&
-        session.roles.some((role) =>
-          ["Admin", "Manager", "Staff"].includes(role)
-        )
+        session.roles.some((role) => ["Admin", "Manager", "Staff"].includes(role))
           ? returnUrl
           : null;
-      window.location.replace(
-        safeReturnUrl ??
-          (session.roles.some((role) =>
-            ["Admin", "Manager", "Staff"].includes(role)
-          )
-            ? "/admin/dashboard"
-            : "/")
-      );
+      window.location.replace(session.mustChangePassword
+        ? "/admin/doi-mat-khau"
+        : safeReturnUrl ?? (portal === "admin" ? "/admin/dashboard" : "/"));
     } catch (submitError) {
       setError(
         getAuthError(submitError, "Email hoặc mật khẩu chưa chính xác.")
@@ -48,15 +43,19 @@ export function LoginForm() {
     <>
       <div className="mb-7">
         <span className="rounded-full bg-[#d1fae5] px-3 py-1 text-[10px] font-bold uppercase tracking-widest text-[#065f46]">
-          Chào mừng trở lại
+          {portal === "admin" ? "CỔNG NHÂN VIÊN" : "Chào mừng trở lại"}
         </span>
         <h1 className="mt-4 text-3xl font-black text-[#182018]">
-          Đăng nhập vào
+          {portal === "admin" ? "Đăng nhập" : "Đăng nhập vào"}
           <br />
-          <span className="text-[#006948]">khu vườn của bạn.</span>
+          <span className="text-[#006948]">
+            {portal === "admin" ? "khu vực quản trị." : "khu vườn của bạn."}
+          </span>
         </h1>
         <p className="mt-3 text-sm text-[#66736a]">
-          Quản lý đơn hàng, điểm thưởng và những bữa ăn tươi lành.
+          {portal === "admin"
+            ? "Đăng nhập bằng tài khoản nhân viên AgriStore."
+            : "Quản lý đơn hàng, điểm thưởng và những bữa ăn tươi lành."}
         </p>
       </div>
       {error && (
@@ -100,12 +99,12 @@ export function LoginForm() {
           </div>
         </label>
         <div className="flex justify-end">
-          <Link
+          {portal === "user" && <Link
             href="/quen-mat-khau"
             className="text-xs font-bold text-[#006948]"
           >
             Quên mật khẩu?
-          </Link>
+          </Link>}
         </div>
         <button
           disabled={loading}
@@ -114,12 +113,12 @@ export function LoginForm() {
           {loading ? "Đang kết nối..." : "Đăng nhập →"}
         </button>
       </form>
-      <p className="mt-6 text-center text-sm text-[#66736a]">
+      {portal === "user" && <p className="mt-6 text-center text-sm text-[#66736a]">
         Chưa có tài khoản?{" "}
         <Link href="/dang-ky" className="font-bold text-[#006948]">
           Tạo tài khoản mới
         </Link>
-      </p>
+      </p>}
     </>
   );
 }

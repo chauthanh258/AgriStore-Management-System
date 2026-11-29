@@ -20,6 +20,13 @@ var connectionString = builder.Configuration.GetConnectionString("DefaultConnect
 
 var jwtKey = builder.Configuration["Jwt:Key"]
     ?? throw new InvalidOperationException("Jwt:Key chưa được cấu hình.");
+// if (!builder.Environment.IsEnvironment("Testing") &&
+//     (Encoding.UTF8.GetByteCount(jwtKey) < 32 ||
+//      jwtKey.Contains("CHANGE_ME", StringComparison.OrdinalIgnoreCase)))
+// {
+//     throw new InvalidOperationException(
+//         "Jwt:Key phải là secret riêng tối thiểu 32 bytes, được cấu hình qua User Secrets hoặc secret store.");
+// }
 
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
     options.UseNpgsql(connectionString));
@@ -64,11 +71,39 @@ builder.Services
                 var userId = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier)
                     ?? context.Principal?.FindFirstValue("sub");
                 var user = userId is null ? null : await userManager.FindByIdAsync(userId);
+                var portal = context.Principal?.FindFirstValue("auth_portal");
 
                 if (context.Principal?.FindFirstValue("token_type") != "access" ||
                     user is null || !user.IsActive)
                 {
                     context.Fail("Tài khoản không tồn tại hoặc đã bị khóa.");
+                    return;
+                }
+
+                if (portal is not ("user" or "admin"))
+                {
+                    context.Fail("Phiên đăng nhập không hợp lệ.");
+                    return;
+                }
+
+                if (user.MustChangePassword &&
+                    !context.HttpContext.Request.Path.Equals(
+                        "/api/auth/change-password",
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    context.Fail("Tài khoản cần đổi mật khẩu trước khi tiếp tục.");
+                    return;
+                }
+
+                var roles = await userManager.GetRolesAsync(user);
+                var portalRoleExists = portal == "user"
+                    ? roles.Contains(SystemRoles.Customer, StringComparer.OrdinalIgnoreCase)
+                    : roles.Contains(SystemRoles.Admin, StringComparer.OrdinalIgnoreCase) ||
+                      roles.Contains(SystemRoles.Manager, StringComparer.OrdinalIgnoreCase) ||
+                      roles.Contains(SystemRoles.Staff, StringComparer.OrdinalIgnoreCase);
+                if (!portalRoleExists)
+                {
+                    context.Fail("Tài khoản không thuộc portal đăng nhập này.");
                 }
             }
         };

@@ -10,10 +10,12 @@ public interface IAuthService
 
     Task<AuthServiceResult<AuthResponse>> LoginAsync(
         LoginRequest request,
+        AuthPortal portal,
         CancellationToken cancellationToken);
 
     Task<AuthServiceResult<AuthResponse>> RefreshAsync(
         string? refreshToken,
+        AuthPortal portal,
         CancellationToken cancellationToken);
 
     Task<AuthServiceResult<PasswordResetResponse>> ChangePasswordAsync(
@@ -28,6 +30,12 @@ public interface IAuthService
     Task<AuthServiceResult<PasswordResetResponse>> ResetPasswordAsync(
         ResetPasswordRequest request,
         CancellationToken cancellationToken);
+}
+
+public enum AuthPortal
+{
+    User,
+    Admin
 }
 
 public sealed record AuthServiceResult<T>(

@@ -7,6 +7,7 @@ import { PageHeader, Panel, StatusBadge } from "../../../../components/admin/adm
 import { formatCurrency } from "../../../../lib/formatters";
 import { productRepository } from "../../../../services/products/product.repository";
 import type { Product } from "../../../../types/api";
+import Image from "next/image";
 
 function getErrorMessage(error: unknown) {
   const response = (error as { response?: { data?: { detail?: string } } }).response;
@@ -90,15 +91,22 @@ export default function AdminProductDetailPage() {
       />
       {error && <div role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(320px,.9fr)]">
+      <div className="grid gap-5 lg:grid-cols-2">
         <Panel title="Hình ảnh sản phẩm">
           {selectedImage ? (
             <div className="space-y-3">
-              <div
+              {/* <div
                 role="img"
                 aria-label={product.name}
                 className="aspect-square w-full rounded-xl bg-[#f1f6ee] bg-contain bg-center bg-no-repeat"
                 style={{ backgroundImage: `url("${selectedImage}")` }}
+              /> */}
+              <Image
+                width={400}
+                height={400}
+                src={selectedImage}
+                alt={product.name}
+                className="aspect-video w-full rounded-xl bg-[#f1f6ee] object-contain"
               />
               {gallery.length > 1 && (
                 <div className="flex flex-wrap gap-2">
