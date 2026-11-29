@@ -3,11 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { PageHeader, Panel, StatusBadge } from "../../../components/admin/admin-ui";
 import { productRepository } from "../../../services/products/product.repository";
-import {
-  deleteProductReview,
-  getProductReviews,
-  setProductReviewApproval
-} from "../../../services/reviews/review.service";
+import { reviewRepository } from "../../../services/reviews/review.repository";
 import type { Product, ProductReview } from "../../../types/api";
 
 const pageSize = 20;
@@ -74,7 +70,7 @@ export default function ReviewsPage() {
 
     let active = true;
     const requestKey = `${productId}:${page}`;
-    getProductReviews(productId, { page, pageSize, includePending: true })
+    reviewRepository.getProductReviews(productId, { page, pageSize, includePending: true })
       .then((result) => {
         if (!active) return;
         setReviews(result.items);
@@ -110,7 +106,7 @@ export default function ReviewsPage() {
     setBusyReviewId(review.id);
     setError("");
     try {
-      const updated = await setProductReviewApproval(review.id, { isApproved });
+      const updated = await reviewRepository.setProductReviewApproval(review.id, { isApproved });
       setReviews((current) => current.map((item) => item.id === updated.id ? updated : item));
     } catch (actionError: unknown) {
       setError(getErrorMessage(actionError));
@@ -124,7 +120,7 @@ export default function ReviewsPage() {
     setBusyReviewId(review.id);
     setError("");
     try {
-      await deleteProductReview(review.id);
+      await reviewRepository.deleteProductReview(review.id);
       setReviews((current) => current.filter((item) => item.id !== review.id));
       setTotalCount((current) => Math.max(0, current - 1));
       setTotalPages(Math.max(1, Math.ceil(Math.max(0, totalCount - 1) / pageSize)));

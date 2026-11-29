@@ -226,6 +226,67 @@ public sealed class ApiTestFactory : WebApplicationFactory<Program>
         return new SaleSeed(warehouse.Id, product.Id);
     }
 
+    public async Task<Guid> SeedWarehouseAsync()
+    {
+        using var scope = Services.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var warehouse = new Warehouse
+        {
+            Id = Guid.NewGuid(),
+            Name = $"Test warehouse {Guid.NewGuid():N}",
+            IsDefault = true,
+            IsActive = true
+        };
+        dbContext.Warehouses.Add(warehouse);
+        await dbContext.SaveChangesAsync();
+        return warehouse.Id;
+    }
+
+    public async Task<OnlineOrderSeed> SeedOnlineOrderAsync(SaleSeed sale, Guid userId)
+    {
+        using var scope = Services.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var customer = new Customer
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            FullName = "Online Test Customer",
+            Phone = Guid.NewGuid().ToString("N")
+        };
+        var address = new Address
+        {
+            Id = Guid.NewGuid(),
+            CustomerId = customer.Id,
+            ReceiverName = customer.FullName,
+            Phone = customer.Phone,
+            Province = "Test Province",
+            District = "Test District",
+            Ward = "Test Ward",
+            DetailAddress = "1 Test Street",
+            IsDefault = true
+        };
+        var shippingMethod = new ShippingMethod
+        {
+            Id = Guid.NewGuid(),
+            Name = "Test Delivery",
+            Fee = 10m,
+            EstimatedDays = 1,
+            IsActive = true
+        };
+
+        dbContext.Customers.Add(customer);
+        dbContext.Addresses.Add(address);
+        dbContext.ShippingMethods.Add(shippingMethod);
+        await dbContext.SaveChangesAsync();
+
+        return new OnlineOrderSeed(
+            sale.WarehouseId,
+            sale.ProductId,
+            customer.Id,
+            address.Id,
+            shippingMethod.Id);
+    }
+
     public async Task<decimal> GetInventoryQuantityAsync(SaleSeed seed)
     {
         using var scope = Services.CreateScope();
@@ -264,6 +325,17 @@ public sealed class ApiTestFactory : WebApplicationFactory<Program>
                      && t.TransactionType == "Import")
             .CountAsync();
     }
+        
+    public async Task<decimal> GetInventoryReservedQuantityAsync(SaleSeed seed)
+    {
+        using var scope = Services.CreateScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        return await dbContext.Inventories
+            .Where(item => item.ProductId == seed.ProductId && item.WarehouseId == seed.WarehouseId)
+            .Select(item => item.ReservedQuantity)
+            .SingleAsync();
+    }
+
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
@@ -323,6 +395,12 @@ public sealed class ApiTestFactory : WebApplicationFactory<Program>
 }
 
 public sealed record SaleSeed(Guid WarehouseId, Guid ProductId);
+public sealed record OnlineOrderSeed(
+    Guid WarehouseId,
+    Guid ProductId,
+    Guid CustomerId,
+    Guid ShippingAddressId,
+    Guid ShippingMethodId);
 public sealed record CatalogSeed(Guid CategoryId, Guid UnitId);
 
 internal sealed class TestAuthHandler(

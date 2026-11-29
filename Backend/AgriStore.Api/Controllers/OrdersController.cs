@@ -4,6 +4,7 @@ using AgriStore.Api.Security;
 using Microsoft.AspNetCore.Authorization;
 using AgriStore.Api.Services;
 using Microsoft.AspNetCore.Mvc;
+using Npgsql;
 
 namespace AgriStore.Api.Controllers;
 
@@ -74,12 +75,17 @@ public sealed class OrdersController(IOrderService orderService) : ControllerBas
                 Status = StatusCodes.Status409Conflict
             });
         }
+        catch (Exception exception) when (IsSerializationConflict(exception))
+        {
+            return InventoryConflict();
+        }
     }
 
     [HttpPost("online")]
     [Authorize(Roles = SystemRoles.Customer)]
     [ProducesResponseType(typeof(OrderResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<OrderResponse>> CreateOnline(
         [FromBody] CreateOnlineOrderRequest request,
         CancellationToken cancellationToken)
@@ -104,6 +110,19 @@ public sealed class OrdersController(IOrderService orderService) : ControllerBas
                 Detail = exception.Message,
                 Status = StatusCodes.Status400BadRequest
             });
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Không thể tạo đơn online.",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict
+            });
+        }
+        catch (Exception exception) when (IsSerializationConflict(exception))
+        {
+            return InventoryConflict();
         }
     }
 
@@ -145,6 +164,10 @@ public sealed class OrdersController(IOrderService orderService) : ControllerBas
                 Status = StatusCodes.Status409Conflict
             });
         }
+        catch (Exception exception) when (IsSerializationConflict(exception))
+        {
+            return InventoryConflict();
+        }
     }
 
     [HttpPatch("{id:guid}/status")]
@@ -185,6 +208,10 @@ public sealed class OrdersController(IOrderService orderService) : ControllerBas
                 Status = StatusCodes.Status409Conflict
             });
         }
+        catch (Exception exception) when (IsSerializationConflict(exception))
+        {
+            return InventoryConflict();
+        }
     }
 
     [HttpPost("{id:guid}/coupon")]
@@ -221,6 +248,36 @@ public sealed class OrdersController(IOrderService orderService) : ControllerBas
                 Status = StatusCodes.Status409Conflict
             });
         }
+        catch (Exception exception) when (IsSerializationConflict(exception))
+        {
+            return InventoryConflict();
+        }
+    }
+
+    private ObjectResult InventoryConflict() =>
+        Conflict(new ProblemDetails
+        {
+            Title = "Dữ liệu đơn hàng hoặc tồn kho vừa thay đổi.",
+            Detail = "Vui lòng tải lại dữ liệu và thử lại thao tác.",
+            Status = StatusCodes.Status409Conflict
+        });
+
+    private static bool IsSerializationConflict(Exception exception)
+    {
+        for (Exception? current = exception;
+             current is not null;
+             current = current.InnerException)
+        {
+            if (current is PostgresException
+                {
+                    SqlState: PostgresErrorCodes.SerializationFailure
+                })
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private Guid? GetCurrentUserId()

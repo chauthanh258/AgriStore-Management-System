@@ -3,6 +3,10 @@
 import axios from "axios";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { inventory } from "../../../data/admin-mock";
+// import { getInventories } from "../../../services/inventory/inventory.service";
+// import type { InventoryItem } from "../../../types/api";
+// import { Plus } from "lucide-react";
 import {
   ArrowLeftRight,
   ChevronLeft,
@@ -851,7 +855,7 @@ export default function InventoryPage() {
                 {visibleItems.map((item) => (
                   <div
                     className={`grid gap-3 p-4 text-xs sm:grid-cols-[1fr_auto_auto] ${item.isLowStock ? "bg-[#fffdf5]" : ""}`}
-                    key={`${item.productId}-${item.warehouseId}`}
+                    key={`${item.warehouseId}-${item.productId}`}
                   >
                     <span>
                       <b>{item.productName}</b>
@@ -908,8 +912,8 @@ export default function InventoryPage() {
           ) : (
             lowStockItems.map((item) => (
               <div
-                className="mt-3 rounded bg-[#fffdf5] p-3 text-xs"
-                key={`${item.productId}-${item.warehouseId}`}
+                className="mt-3 rounded bg-[#f7faf5] p-3 text-xs"
+                key={`${item.warehouseId}-${item.productId}`}
               >
                 <b>{item.productName}</b>
                 <small className="block text-[#66736a]">{item.productCode} · {item.warehouseName}</small>

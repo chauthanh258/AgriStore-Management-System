@@ -322,6 +322,12 @@ Query `GET /api/orders`: `page`, `pageSize`, `search`, `status`, `customerId`,
 | PATCH | `/api/orders/{id}/status` | `{ "status": "..." }` | `OrderResponse` |
 | POST | `/api/orders/{id}/coupon` | `{ "code": "..." }` | `OrderResponse` |
 
+Đơn POS trừ kho khi tạo. Đơn online giữ số lượng trong `reservedQuantity` khi
+tạo hoặc cập nhật trạng thái `Pending`; xác nhận đơn sẽ trừ tồn thực tế và giải
+phóng số lượng giữ chỗ, còn hủy đơn `Pending` chỉ giải phóng giữ chỗ. Hủy đơn
+đã `Confirmed` sẽ hoàn nhập kho. Nếu tồn khả dụng không đủ, API trả HTTP
+`409 Conflict` và không tạo/cập nhật đơn.
+
 `OrderResponse` gồm `id`, `code`, `warehouseId`, `customerId`, `userId`,
 `orderDate`, `status`, `shippingAddressId`, `shippingMethodId`, `subTotal`,
 `discountAmount`, `shippingFee`, `totalAmount`, `note`, `couponId` và
