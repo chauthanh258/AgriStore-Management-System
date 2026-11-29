@@ -22,6 +22,11 @@ public interface IUserService
         Guid actorId,
         IReadOnlyCollection<string> actorRoles,
         CancellationToken cancellationToken);
+    Task<UserServiceResult<UserResponse>> DeleteAsync(
+        Guid id,
+        Guid actorId,
+        IReadOnlyCollection<string> actorRoles,
+        CancellationToken cancellationToken);
     Task<UserServiceResult<UserRolesResponse>> GetRolesAsync(Guid id, CancellationToken cancellationToken);
     Task<UserServiceResult<UserRolesResponse>> ReplaceRolesAsync(
         Guid id,

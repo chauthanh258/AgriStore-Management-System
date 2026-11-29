@@ -115,6 +115,26 @@ public sealed class UsersController(
         return result.Succeeded ? Ok(result.Value) : Problem(result);
     }
 
+    /// <summary>Xóa vĩnh viễn một tài khoản người dùng.</summary>
+    [HttpDelete("{id:guid}")]
+    [Authorize(Policy = AuthorizationPolicies.ManageUsers)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
+    {
+        var (actorId, actorRoles) = await GetActorAsync();
+        if (actorId is null)
+        {
+            return Unauthorized();
+        }
+
+        var result = await userService.DeleteAsync(id, actorId.Value, actorRoles, cancellationToken);
+        return result.Succeeded ? NoContent() : Problem(result);
+    }
+
     [HttpGet("{id:guid}/roles")]
     [Authorize(Policy = AuthorizationPolicies.AssignRoles)]
     [ProducesResponseType(typeof(UserRolesResponse), StatusCodes.Status200OK)]

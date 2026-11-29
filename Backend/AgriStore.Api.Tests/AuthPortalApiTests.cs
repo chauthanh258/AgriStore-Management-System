@@ -197,4 +197,46 @@ public sealed class AuthPortalApiTests
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
+
+    [Fact]
+    public async Task AdminCanDeleteAnotherUserAccount()
+    {
+        using var factory = new ApiTestFactory();
+        using var client = factory.CreateClient();
+        var userId = Guid.NewGuid();
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var createResult = await userManager.CreateAsync(new ApplicationUser
+            {
+                Id = userId,
+                UserName = $"delete-{userId:N}@example.test",
+                Email = $"delete-{userId:N}@example.test",
+                FullName = "User to delete"
+            }, "ValidPassword123!");
+            Assert.True(createResult.Succeeded);
+        }
+
+        var response = await client.DeleteAsync($"/api/users/{userId}");
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        using var verifyScope = factory.Services.CreateScope();
+        var verifyUserManager = verifyScope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        Assert.Null(await verifyUserManager.FindByIdAsync(userId.ToString()));
+    }
+
+    [Fact]
+    public async Task UserCannotDeleteTheirOwnAccount()
+    {
+        using var factory = new ApiTestFactory();
+        using var client = factory.CreateClient();
+
+        var response = await client.DeleteAsync($"/api/users/{ApiTestFactory.TestAdminUserId}");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var scope = factory.Services.CreateScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        Assert.NotNull(await userManager.FindByIdAsync(ApiTestFactory.TestAdminUserId.ToString()));
+    }
 }

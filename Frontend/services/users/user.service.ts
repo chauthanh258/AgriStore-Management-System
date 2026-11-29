@@ -4,7 +4,6 @@ import type {
   PaginatedResponse,
   StaffAccountCreatedResponse,
   UpdateUserRequest,
-  UpdateUserRolesRequest,
   UserListQuery,
   UserResponse
 } from "../../types/api";
@@ -34,14 +33,8 @@ export async function setUserStatus(id: string, isActive: boolean) {
   return response.data;
 }
 
-export async function getUserRoles(id: string) {
-  const response = await apiClient.get<{ userId: string; roles: string[] }>(`/api/users/${id}/roles`);
-  return response.data;
-}
-
-export async function updateUserRoles(id: string, request: UpdateUserRolesRequest) {
-  const response = await apiClient.put<{ userId: string; roles: string[] }>(`/api/users/${id}/roles`, request);
-  return response.data;
+export async function deleteUserById(id: string) {
+  await apiClient.delete(`/api/users/${id}`);
 }
 
 export async function addUserRole(id: string, roleName: string) {

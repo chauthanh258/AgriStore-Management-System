@@ -16,13 +16,14 @@
 - Ngày giờ trả về ở dạng ISO 8601, ví dụ `2026-10-17T13:26:33Z`.
 - Tiền và số lượng trả về là số JSON, không phải chuỗi. Frontend tự định dạng
   tiền theo locale nhưng không làm tròn giá trị trước khi gửi lại API.
-- Các endpoint xóa hoặc đặt địa chỉ mặc định thành công trả về `204 No Content`
-  và không có JSON body.
+- Chỉ các endpoint được ghi rõ response `204` mới trả `No Content` và không có
+  JSON body. Một số API `DELETE` là xóa mềm và trả về object với HTTP `200`.
 
 ### Response danh sách có phân trang
 
-Các module sản phẩm, danh mục, đơn vị, nhà cung cấp, khách hàng, tồn kho,
-đơn hàng, giao dịch kho và user dùng shape sau:
+Các API danh sách có phân trang (sản phẩm, danh mục, đơn vị, nhà cung cấp,
+khách hàng, sổ địa chỉ, tồn kho, giao dịch kho, đơn nhập hàng, đơn hàng, đánh
+giá và user) dùng shape sau:
 
 ```json
 {
@@ -35,8 +36,9 @@ Các module sản phẩm, danh mục, đơn vị, nhà cung cấp, khách hàng,
 ```
 
 Frontend nên giữ `page`, `pageSize`, `totalCount`, `totalPages` trong state
-phân trang. `pageSize` mặc định là `20`; các API tồn kho và giao dịch kho giới
-hạn `pageSize` tối đa là `100`.
+phân trang. `pageSize` mặc định là `20`. API tồn kho, giao dịch kho, đơn nhập
+hàng và đánh giá giới hạn `pageSize` tối đa là `100`; kiểm tra DTO/query của
+từng API khi thay đổi giới hạn.
 
 ### Lỗi
 
@@ -65,8 +67,9 @@ Lỗi validation của ASP.NET Core có thể có thêm `errors`:
 ```
 
 Frontend cần xử lý tối thiểu các mã `400`, `401`, `403`, `404`, `409` và
-`500`. Khi nhận `401`, thử `POST /api/auth/refresh` một lần; nếu refresh thất
-bại thì xóa session và chuyển về màn hình đăng nhập.
+`500`. Khi nhận `401`, thử endpoint refresh phù hợp portal
+(`/api/auth/user/refresh` hoặc `/api/auth/admin/refresh`) một lần; nếu refresh
+thất bại thì xóa session và chuyển về màn hình đăng nhập.
 
 ## 2. Xác thực và tài khoản
 
@@ -90,10 +93,10 @@ bại thì xóa session và chuyển về màn hình đăng nhập.
 }
 ```
 
-### Đăng nhập - `POST /api/auth/login`
+### Đăng nhập
 
 ```json
-// request
+// POST /api/auth/admin/login hoặc POST /api/auth/user/login
 { "email": "admin@agristore.local", "password": "AgriStore123" }
 
 // 200 response
@@ -102,26 +105,40 @@ bại thì xóa session và chuyển về màn hình đăng nhập.
   "accessTokenExpiresAt": "2026-10-17T14:26:33Z",
   "userId": "00000000-0000-0000-0000-000000000001",
   "email": "admin@agristore.local",
-  "fullName": "Admin",
-  "roles": ["Admin"]
+  "fullName": "AgriStore Admin",
+  "roles": ["Admin"],
+  "mustChangePassword": false
 }
 ```
 
-API đồng thời đặt refresh token vào cookie `HttpOnly`, vì vậy frontend không
-đọc refresh token từ JSON. Gửi cookie khi gọi API bằng `credentials: "include"`
-(hoặc `withCredentials: true`).
+Hai endpoint login dành cho portal tương ứng: `user/login` chỉ nhận tài khoản
+có role `Customer`; `admin/login` nhận `Admin`, `Manager` hoặc `Staff`.
+API đặt refresh token vào cookie `HttpOnly` riêng cho từng portal; frontend
+không đọc refresh token từ JSON và phải gửi cookie bằng
+`credentials: "include"` (hoặc `withCredentials: true`).
 
 | Endpoint | Body | Thành công |
 | --- | --- | --- |
-| `POST /api/auth/refresh` | Không có | `AuthResponse` |
-| `POST /api/auth/logout` | Không có | `204` |
+| `POST /api/auth/user/refresh` | Không có | `AuthResponse` |
+| `POST /api/auth/admin/refresh` | Không có | `AuthResponse` |
+| `POST /api/auth/user/logout` | Không có | `204` |
+| `POST /api/auth/admin/logout` | Không có | `204` |
 | `POST /api/auth/change-password` | `{ currentPassword, newPassword }` | `{ message, resetToken? }` |
 | `POST /api/auth/forgot-password` | `{ email }` | `{ message, resetToken? }` |
 | `POST /api/auth/reset-password` | `{ email, token, newPassword }` | `{ message, resetToken? }` |
 
+`register` tạo tài khoản Customer. Với tài khoản nhân viên tạo tại trang quản
+trị, xem `POST /api/users/staff`. Khi `mustChangePassword` là `true`, access
+token chỉ được dùng để gọi `POST /api/auth/change-password` cho đến khi đổi
+mật khẩu thành công. Thời hạn mặc định là 15 phút cho access token và 7 ngày
+cho refresh token; cả hai có thể cấu hình qua JWT settings.
+
 ## 3. Catalog và sản phẩm
 
 ### Danh mục - `/api/categories`
+
+GET danh mục công khai; các thao tác tạo/cập nhật/trạng thái/xóa yêu cầu quyền
+`catalog.manage`.
 
 | Method | Endpoint | Body/query | Response |
 | --- | --- | --- | --- |
@@ -130,7 +147,7 @@ API đồng thời đặt refresh token vào cookie `HttpOnly`, vì vậy fronte
 | POST | `/api/categories` | `CreateCategoryRequest` | `CategoryResponse` |
 | PUT | `/api/categories/{id}` | `UpdateCategoryRequest` | `CategoryResponse` |
 | PATCH | `/api/categories/{id}/status` | `{ "isActive": true }` | `CategoryResponse` |
-| DELETE | `/api/categories/{id}` | - | `204` |
+| DELETE | `/api/categories/{id}` | - | `200 CategoryResponse` (xóa mềm, chuyển `isActive` thành `false`) |
 
 ```json
 {
@@ -148,7 +165,7 @@ API đồng thời đặt refresh token vào cookie `HttpOnly`, vì vậy fronte
 
 | Method | Endpoint | Body/query | Response |
 | --- | --- | --- | --- |
-| GET | `/api/units` | `page`, `pageSize`, `search` | `UnitListResponse` |
+| GET | `/api/units` | `page`, `pageSize`, `search` | `UnitListResponse` (cần quyền `catalog.manage`) |
 | GET | `/api/units/{id}` | - | `UnitResponse` |
 | POST | `/api/units` | `{ name, symbol, description }` | `UnitResponse` |
 | PUT | `/api/units/{id}` | `{ name, symbol, description }` | `UnitResponse` |
@@ -220,22 +237,54 @@ Các thao tác còn lại:
 | PATCH | `/api/products/{id}/images/{imageId}/main` | - | `ProductImageResponse` |
 | DELETE | `/api/products/{id}/images/{imageId}` | - | `204` |
 
+Ảnh sản phẩm tối đa 5 MB; backend kiểm tra nội dung ảnh và chỉ chấp nhận JPEG,
+PNG hoặc WebP.
+
 Request tạo/cập nhật sản phẩm gồm:
 `code`, `name`, `categoryId`, `unitId`, `description`, `shortDescription`,
 `costPrice`, `sellingPrice`, `minStockAlert`, `expiryDays`, `isActive`,
 `isFeatured`.
+`costPrice` không âm, `sellingPrice` phải lớn hơn 0, `minStockAlert` không âm;
+SKU được chuẩn hóa thành chữ hoa và chỉ nhận chữ/số cùng dấu `.`, `_`, `-`
+phân cách các cụm. GET sản phẩm công khai chỉ trả sản phẩm đang hoạt động;
+quyền `products.manage` cho phép xem cả sản phẩm không hoạt động.
 
 ## 4. Kho và nhập hàng
 
+Các API kho, tồn kho, giao dịch kho và đơn nhập hàng bên dưới yêu cầu quyền
+`operations.manage`.
+
+### Nhà cung cấp - `/api/suppliers`
+
+Tất cả endpoint yêu cầu quyền `operations.manage`.
+
+| Method | Endpoint | Body/query | Response |
+| --- | --- | --- | --- |
+| GET | `/api/suppliers` | `page`, `pageSize`, `search`, `isActive` | `SupplierListResponse` |
+| GET | `/api/suppliers/{id}` | - | `SupplierResponse` |
+| POST | `/api/suppliers` | `CreateSupplierRequest` | `201 SupplierResponse` |
+| PUT | `/api/suppliers/{id}` | `UpdateSupplierRequest` | `200 SupplierResponse` |
+| PATCH | `/api/suppliers/{id}/status` | `{ "isActive": true }` | `200 SupplierResponse` |
+| DELETE | `/api/suppliers/{id}` | - | `200 SupplierResponse` (xóa mềm) |
+
+`CreateSupplierRequest` và `UpdateSupplierRequest` gồm `code`, `name`,
+`contactPerson`, `phone`, `email`, `address`, `taxCode`, `notes`.
+`SupplierResponse` có cùng các field này và thêm `id`, `isActive`.
+
 ### Kho - `/api/warehouses`
+
+Tất cả endpoint yêu cầu quyền `operations.manage`.
 
 | Method | Endpoint | Response |
 | --- | --- | --- |
 | GET | `/api/warehouses` | `WarehouseResponse[]` |
 | GET | `/api/warehouses/{id}` | `WarehouseResponse` |
 | POST | `/api/warehouses` | `WarehouseResponse` |
-| PUT | `/api/warehouses/{id}` | `WarehouseResponse` |
+| PUT | `/api/warehouses/{id}` | `{ "message": "..." }` |
 | DELETE | `/api/warehouses/{id}` | `204` |
+
+`PUT /api/warehouses/{id}` thành công trả object message, không trả lại
+`WarehouseResponse`.
 
 ```json
 {
@@ -267,15 +316,22 @@ Mỗi `InventoryItemResponse` có:
 | GET | `/api/stock-transactions` | `transactionType`, `productId`, `warehouseId`, `referenceType`, `referenceId`, `fromDate`, `toDate`, `page`, `pageSize` | `StockTransactionListResponse` |
 | GET | `/api/stock-transactions/{batchId}` | - | `StockTransactionResponse` |
 | POST | `/api/stock-transactions` | `CreateStockTransactionRequest` | `StockTransactionResponse` |
+| POST | `/api/stock-transactions/transfer` | `CreateStockTransferRequest` | `201 StockTransferResponse` |
 
 `transactionType` chỉ nhận `Import`, `Export`, `Count`, `Adjust`. Một line
 giao dịch gồm `productId` và một hoặc nhiều giá trị phù hợp trong
 `quantity`, `adjustment`, `countedQuantity`.
+Phiếu chuyển kho yêu cầu `transferId` (UUID idempotency do client tạo),
+`sourceWarehouseId`, `destinationWarehouseId`, `lines` (ít nhất một dòng gồm
+`productId`, `quantity` dương) và `notes` tùy chọn. Kết quả gồm
+`transferId`, `outboundTransaction` và `inboundTransaction`; gửi lại cùng
+`transferId` an toàn để retry.
 
 ### Đơn nhập hàng - `/api/purchase-orders`
 
 | Method | Endpoint | Body | Response |
 | --- | --- | --- | --- |
+| GET | `/api/purchase-orders` | `page`, `pageSize`, `status`, `search`, `supplierId`, `fromDate`, `toDate` | `PurchaseOrderListResponse` |
 | GET | `/api/purchase-orders/{id}` | - | `PurchaseOrderResponse` |
 | POST | `/api/purchase-orders` | `PurchaseOrderRequest` | `PurchaseOrderResponse` |
 | PUT | `/api/purchase-orders/{id}` | `PurchaseOrderRequest` | `PurchaseOrderResponse` |
@@ -284,9 +340,12 @@ giao dịch gồm `productId` và một hoặc nhiều giá trị phù hợp tro
 | POST | `/api/purchase-orders/{id}/order` | - | `PurchaseOrderResponse` |
 | POST | `/api/purchase-orders/{id}/receive` | `{ details: [{ productId, receivedQuantity }] }` | `PurchaseOrderResponse` |
 
-Các trạng thái đơn nhập hàng được trả về ở field `status`; frontend nên hiển
-thị nguyên văn giá trị chưa biết thay vì làm hỏng màn hình khi backend bổ sung
-trạng thái mới.
+`POST /api/purchase-orders` và `PUT /api/purchase-orders/{id}` nhận
+`supplierId`, `warehouseId`, `orderDate`, `expectedDate`, `notes` và `details`
+(mỗi dòng có `productId`, `quantity`, `unitPrice`). Query ngày lọc theo
+`OrderDate`; `search` tìm prefix mã đơn. Trạng thái hiện tại gồm `Draft`,
+`Ordered`, `Received`, `Cancelled`; frontend nên dự phòng giá trị trạng thái
+chưa biết.
 
 ## 5. Bán hàng và khách hàng
 
@@ -322,6 +381,9 @@ Query `GET /api/orders`: `page`, `pageSize`, `search`, `status`, `customerId`,
 | PATCH | `/api/orders/{id}/status` | `{ "status": "..." }` | `OrderResponse` |
 | POST | `/api/orders/{id}/coupon` | `{ "code": "..." }` | `OrderResponse` |
 
+Đọc danh sách/chi tiết và các thao tác POS, cập nhật, trạng thái, áp coupon
+yêu cầu quyền `operations.manage`; tạo đơn online yêu cầu role `Customer`.
+
 Đơn POS trừ kho khi tạo. Đơn online giữ số lượng trong `reservedQuantity` khi
 tạo hoặc cập nhật trạng thái `Pending`; xác nhận đơn sẽ trừ tồn thực tế và giải
 phóng số lượng giữ chỗ, còn hủy đơn `Pending` chỉ giải phóng giữ chỗ. Hủy đơn
@@ -335,6 +397,8 @@ phóng số lượng giữ chỗ, còn hủy đơn `Pending` chỉ giải phóng
 `quantity`, `unitPrice`, `discount`, `totalPrice`.
 
 ### Khách hàng - `/api/customers`
+
+Tất cả endpoint quản trị khách hàng yêu cầu quyền `customers.manage`.
 
 | Method | Endpoint | Body/query | Response |
 | --- | --- | --- | --- |
@@ -380,9 +444,24 @@ khác với danh sách địa chỉ lồng trong một customer:
 }
 ```
 
+### Sổ địa chỉ của khách đăng nhập - `/api/account/addresses`
+
+Các endpoint này chỉ dành cho tài khoản có role `Customer`; customer được xác
+định từ tài khoản đăng nhập, không truyền `customerId` trên URL.
+
+| Method | Endpoint | Body | Response |
+| --- | --- | --- | --- |
+| GET | `/api/account/addresses` | - | `AddressResponse[]` |
+| POST | `/api/account/addresses` | `CreateAddressRequest` | `201 AddressResponse` |
+| PUT | `/api/account/addresses/{addressId}` | `UpdateAddressRequest` | `200 AddressResponse` |
+| PATCH | `/api/account/addresses/{addressId}/default` | - | `204` |
+
+Nếu tài khoản chưa liên kết hồ sơ Customer, API trả `404`. Khác với API quản
+trị, nhóm self-service này hiện không có endpoint xóa địa chỉ.
+
 ### Thanh toán đơn hàng - `/api/orders/{orderId}/payment`
 
-Các endpoint này yêu cầu policy `ManageOperations` (Admin, Manager hoặc Staff).
+Các endpoint này yêu cầu quyền `operations.manage`.
 
 | Method | Endpoint | Body | Response |
 | --- | --- | --- | --- |
@@ -417,7 +496,7 @@ dùng body `{ "status": "Paid", "notes": "..." }`.
 
 ### Giao hàng - `/api/orders/{orderId}/delivery`
 
-Các endpoint này cũng yêu cầu policy `ManageOperations`.
+Các endpoint này cũng yêu cầu quyền `operations.manage`.
 
 | Method | Endpoint | Body | Response |
 | --- | --- | --- | --- |
@@ -457,7 +536,7 @@ Cập nhật trạng thái dùng body `{ "status": "Delivered", "notes": "..." }
 
 | Method | Endpoint | Body/query | Quyền | Response |
 | --- | --- | --- | --- | --- |
-| GET | `/api/products/{productId}/reviews` | `page`, `pageSize`, `includePending` | Public; `includePending=true` cần Admin/Manager | `ProductReviewListResponse` |
+| GET | `/api/products/{productId}/reviews` | `page`, `pageSize`, `includePending` | Public; `includePending=true` cần `catalog.manage` | `ProductReviewListResponse` |
 | POST | `/api/products/{productId}/reviews` | `{ "rating": 5, "comment": "Rất tươi" }` | Customer | `ProductReviewResponse` |
 
 `rating` là số nguyên từ `1` đến `5`, `comment` không bắt buộc và tối đa 2000
@@ -487,16 +566,15 @@ ký tự. Response danh sách có phân trang chuẩn của tài liệu:
 
 | Method | Endpoint | Body | Quyền | Response |
 | --- | --- | --- | --- | --- |
-| PATCH | `/api/product-reviews/{reviewId}/approval` | `{ "isApproved": true }` | `ManageCatalog` (Admin/Manager) | `ProductReviewResponse` |
-| DELETE | `/api/product-reviews/{reviewId}` | - | Người tạo đánh giá hoặc Admin/Manager | `204` |
+| PATCH | `/api/product-reviews/{reviewId}/approval` | `{ "isApproved": true }` | `catalog.manage` | `ProductReviewResponse` |
+| DELETE | `/api/product-reviews/{reviewId}` | - | Người tạo đánh giá hoặc `catalog.manage` | `204` |
 
 Khi `includePending=false` (mặc định), frontend cửa hàng chỉ nên hiển thị các
 đánh giá đã được duyệt.
 
 ## 6. Báo cáo - `/api/reports`
 
-Các endpoint báo cáo yêu cầu policy `ManageOperations` (Admin, Manager hoặc
-Staff).
+Các endpoint báo cáo yêu cầu quyền `reports.view`.
 
 ### Doanh thu - `GET /api/reports/revenue`
 
@@ -550,8 +628,9 @@ array `InventoryReportItemResponse`, mỗi item gồm:
 
 | Method | Endpoint | Body/query | Response |
 | --- | --- | --- | --- |
-| GET | `/api/users` | `page`, `pageSize`, `search`, `isActive` | `UserListResponse` |
-| GET | `/api/users/{id}` | - | `UserResponse` |
+| POST | `/api/users/staff` | `{ fullName, email, phoneNumber?, role }` (`role`: `Manager` hoặc `Staff`) | `201 { user, temporaryPassword }` |
+| GET | `/api/users` | `page`, `pageSize`, `search`, `isActive` (`users.read`) | `UserListResponse` |
+| GET | `/api/users/{id}` | - (`users.read`) | `UserResponse` |
 | PUT | `/api/users/{id}` | `fullName`, `email`, `phoneNumber`, `avatar`, `roles?` | `UserResponse` |
 | PATCH | `/api/users/{id}/status` | `{ "isActive": true }` | `UserResponse` |
 | GET | `/api/users/{id}/roles` | - | `{ userId, roles: [] }` |
@@ -559,18 +638,35 @@ array `InventoryReportItemResponse`, mỗi item gồm:
 | POST | `/api/users/{id}/roles/{roleName}` | - | `{ userId, roles: [] }` |
 | DELETE | `/api/users/{id}/roles/{roleName}` | - | `{ userId, roles: [] }` |
 
+Tạo nhân viên yêu cầu quyền `users.manage`; API chỉ cho chọn role `Manager`
+hoặc `Staff` và trả mật khẩu tạm thời trong response tạo mới (chỉ hiển thị
+mật khẩu này cho người quản trị ở lần tạo). Đổi mật khẩu được yêu cầu ở lần
+đăng nhập đầu tiên. Đọc danh sách/chi tiết cần
+`users.read`; cập nhật, khóa/mở cần `users.manage`; thao tác role cần
+`users.assign_roles`. Role trong body của `PUT /api/users/{id}` là tùy chọn
+và cũng cần quyền `users.assign_roles`.
+
 ### Role - `/api/roles`
 
 | Method | Endpoint | Body | Response |
 | --- | --- | --- | --- |
 | GET | `/api/roles` | - | `RoleResponse[]` |
 | GET | `/api/roles/{id}` | - | `RoleResponse` |
+| GET | `/api/roles/permissions` | - | `PermissionResponse[]` |
+| GET | `/api/roles/{id}/permissions` | - | `RolePermissionsResponse` |
+| PUT | `/api/roles/{id}/permissions` | `{ "permissionCodes": ["products.view"] }` | `RolePermissionsResponse` |
 | POST | `/api/roles` | `{ name, description }` | `RoleResponse` |
 | PUT | `/api/roles/{id}` | `{ name, description }` | `RoleResponse` |
 | DELETE | `/api/roles/{id}` | - | `204` |
 
+Các endpoint role yêu cầu `roles.manage`, riêng gán permission yêu cầu
+`roles.assign_permissions`. `GET /api/permissions/me` (đăng nhập) trả về mảng
+string permission code hiệu lực của user hiện tại; Admin nhận toàn bộ code.
 `RoleResponse` gồm `id`, `name`, `description`, `createdAt`, `userCount`,
 `isSystemRole`. Role hệ thống không nên cho phép frontend hiển thị nút sửa/xóa.
+Mỗi `PermissionResponse` gồm `code`, `name`, `description`, `module`, `action`;
+`RolePermissionsResponse` gồm `roleId`, `roleName`, `permissionCodes`,
+`isSystemRole`, `hasFullAccess`.
 
 ## 8. Mapping màn hình frontend đề xuất
 
@@ -600,8 +696,12 @@ array `InventoryReportItemResponse`, mỗi item gồm:
    nhật cache thay vì tự dựng lại object.
 4. Sau `DELETE` hoặc response `204`, cập nhật danh sách cục bộ và không cố đọc
    JSON body.
-5. Backend hiện đã bật authorization cho customer management, payment,
-   delivery, reports và product reviews theo từng policy/role. Frontend phải
-   gửi `Authorization: Bearer <accessToken>` và ẩn các chức năng theo role.
+5. Backend phân quyền theo permission code: `products.view`,
+   `products.manage`, `catalog.manage`, `operations.manage`,
+   `customers.manage`, `reports.view`, `users.read`, `users.manage`,
+   `users.assign_roles`, `roles.manage` và `roles.assign_permissions`.
+   Các endpoint quản trị cần Bearer token với permission phù hợp; endpoint
+   public/customer được ghi riêng ở từng mục. Dùng `GET /api/permissions/me`
+   để lấy danh sách quyền hiệu lực thay vì chỉ suy luận từ role.
 6. Swagger tại `/swagger` là nguồn kiểm tra cuối cùng khi backend thay đổi
    DTO hoặc status code.
