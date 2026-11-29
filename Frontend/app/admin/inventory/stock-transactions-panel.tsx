@@ -7,6 +7,7 @@ import { ChevronLeft, ChevronRight, Eye, Plus, Trash2 } from "lucide-react";
 import { AdminModal, DataTable, StatusBadge } from "../../../components/admin/admin-ui";
 import { createStockTransaction, getStockTransactionByBatchId, getStockTransactions } from "../../../services/inventory/inventory.service";
 import { getProducts } from "../../../services/products/product.service";
+import { getUserById } from "../../../services/users/user.service";
 import type {
   PaginatedResponse,
   Product,
@@ -135,6 +136,7 @@ export default function StockTransactionsPanel({
   const [selectedBatchId, setSelectedBatchId] = useState<string | null>(null);
   const [detailReloadCount, setDetailReloadCount] = useState(0);
   const [detailState, setDetailState] = useState<{ batchId: string; reloadCount: number; transaction?: StockTransaction; error?: string } | null>(null);
+  const [creatorLookup, setCreatorLookup] = useState<{ userId: string; displayName: string | null } | null>(null);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [transactionType, setTransactionType] = useState<TransactionType>("Import");
   const [warehouseId, setWarehouseId] = useState("");
@@ -153,6 +155,8 @@ export default function StockTransactionsPanel({
     detailState.reloadCount === detailReloadCount
     ? detailState
     : null;
+  const creatorId = currentDetailState?.transaction?.createdBy ?? null;
+  const currentCreatorLookup = creatorLookup?.userId === creatorId ? creatorLookup : null;
   const filterProductQuery = filterProductSearch.trim();
   const filterProducts = filterProductResult?.search === filterProductQuery ? filterProductResult.products : [];
   const filterProductsLoading = filterProductResult?.search !== filterProductQuery;
@@ -250,6 +254,27 @@ export default function StockTransactionsPanel({
       active = false;
     };
   }, [selectedBatchId, detailReloadCount]);
+
+  useEffect(() => {
+    if (!creatorId) return;
+    let active = true;
+
+    getUserById(creatorId)
+      .then((user) => {
+        if (!active) return;
+        setCreatorLookup({
+          userId: creatorId,
+          displayName: user.fullName?.trim() || user.userName?.trim() || null
+        });
+      })
+      .catch(() => {
+        if (active) setCreatorLookup({ userId: creatorId, displayName: null });
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [creatorId]);
 
   useEffect(() => {
     if (!createModalOpen) return;
@@ -613,7 +638,21 @@ export default function StockTransactionsPanel({
                 <div><dt className="text-[#66736a]">Loại phiếu</dt><dd className="font-semibold">{transactionLabel(currentDetailState.transaction.transactionType)}</dd></div>
                 <div><dt className="text-[#66736a]">Kho</dt><dd className="font-semibold">{currentDetailState.transaction.warehouseName}</dd></div>
                 <div><dt className="text-[#66736a]">Ngày tạo</dt><dd className="font-semibold">{formatDate(currentDetailState.transaction.createdAt)}</dd></div>
-                <div><dt className="text-[#66736a]">Người tạo</dt><dd className="font-semibold">{currentDetailState.transaction.createdBy ?? "—"}</dd></div>
+                <div>
+                  <dt className="text-[#66736a]">Người tạo</dt>
+                  <dd className="font-semibold">
+                    {creatorId
+                      ? currentCreatorLookup
+                        ? currentCreatorLookup.displayName ?? creatorId
+                        : "Đang tra cứu..."
+                      : "—"}
+                  </dd>
+                  {creatorId && currentCreatorLookup?.displayName && (
+                    <small className="break-all text-[#66736a]">
+                      {creatorId}
+                    </small>
+                  )}
+                </div>
                 <div><dt className="text-[#66736a]">Tham chiếu</dt><dd className="break-all font-semibold">{currentDetailState.transaction.referenceType ?? "—"}{currentDetailState.transaction.referenceId ? ` · ${currentDetailState.transaction.referenceId}` : ""}</dd></div>
                 <div><dt className="text-[#66736a]">Ghi chú</dt><dd className="font-semibold">{currentDetailState.transaction.notes ?? "—"}</dd></div>
               </dl>
