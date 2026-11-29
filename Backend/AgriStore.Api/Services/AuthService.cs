@@ -20,6 +20,7 @@ public sealed class AuthService(
 {
     private const string CustomerRole = "Customer";
     private const string TokenTypeClaim = "token_type";
+    private const string PortalClaim = "auth_portal";
     private const string AccessTokenType = "access";
     private const string RefreshTokenType = "refresh";
 
@@ -115,6 +116,7 @@ public sealed class AuthService(
 
     public async Task<AuthServiceResult<AuthResponse>> LoginAsync(
         LoginRequest request,
+        AuthPortal portal,
         CancellationToken cancellationToken)
     {
         var user = await userManager.FindByEmailAsync(request.Email.Trim());
@@ -134,7 +136,14 @@ public sealed class AuthService(
         }
 
         var roles = await userManager.GetRolesAsync(user);
-        return CreateTokenResult(user, roles);
+        if (!IsAllowedInPortal(roles, portal))
+        {
+            return AuthServiceResult<AuthResponse>.Failure(
+                StatusCodes.Status401Unauthorized,
+                "Email hoặc mật khẩu không chính xác.");
+        }
+
+        return CreateTokenResult(user, GetPortalRoles(roles, portal), portal);
     }
 
     public async Task<AuthServiceResult<PasswordResetResponse>> ChangePasswordAsync(
@@ -150,12 +159,32 @@ public sealed class AuthService(
                 "Tài khoản không tồn tại hoặc đã bị khóa.");
         }
 
+        if (user.MustChangePassword &&
+            string.Equals(request.CurrentPassword, request.NewPassword, StringComparison.Ordinal))
+        {
+            return AuthServiceResult<PasswordResetResponse>.Failure(
+                StatusCodes.Status400BadRequest,
+                "Mật khẩu mới phải khác mật khẩu tạm.");
+        }
+
         var result = await userManager.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword);
         if (!result.Succeeded)
         {
             return AuthServiceResult<PasswordResetResponse>.Failure(
                 StatusCodes.Status400BadRequest,
                 result.Errors.Select(error => error.Description).ToArray());
+        }
+
+        if (user.MustChangePassword)
+        {
+            user.MustChangePassword = false;
+            var updateResult = await userManager.UpdateAsync(user);
+            if (!updateResult.Succeeded)
+            {
+                return AuthServiceResult<PasswordResetResponse>.Failure(
+                    StatusCodes.Status500InternalServerError,
+                    updateResult.Errors.Select(error => error.Description).ToArray());
+            }
         }
 
         return AuthServiceResult<PasswordResetResponse>.Success(
@@ -205,6 +234,7 @@ public sealed class AuthService(
 
     public async Task<AuthServiceResult<AuthResponse>> RefreshAsync(
         string? refreshToken,
+        AuthPortal portal,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(refreshToken))
@@ -222,7 +252,8 @@ public sealed class AuthService(
                 GetValidationParameters(),
                 out _);
         }
-        catch (SecurityTokenException)
+        catch (Exception exception) when (
+            exception is SecurityTokenException or ArgumentException)
         {
             return AuthServiceResult<AuthResponse>.Failure(
                 StatusCodes.Status401Unauthorized,
@@ -230,6 +261,7 @@ public sealed class AuthService(
         }
 
         if (principal.FindFirstValue(TokenTypeClaim) != RefreshTokenType ||
+            principal.FindFirstValue(PortalClaim) != GetPortalName(portal) ||
             !Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier) ?? principal.FindFirstValue(JwtRegisteredClaimNames.Sub), out var userId))
         {
             return AuthServiceResult<AuthResponse>.Failure(
@@ -246,19 +278,27 @@ public sealed class AuthService(
         }
 
         var roles = await userManager.GetRolesAsync(user);
-        return CreateTokenResult(user, roles);
+        if (!IsAllowedInPortal(roles, portal))
+        {
+            return AuthServiceResult<AuthResponse>.Failure(
+                StatusCodes.Status401Unauthorized,
+                "Refresh token không hợp lệ hoặc đã hết hạn.");
+        }
+
+        return CreateTokenResult(user, GetPortalRoles(roles, portal), portal);
     }
 
     private AuthServiceResult<AuthResponse> CreateTokenResult(
         ApplicationUser user,
-        IList<string> roles)
+        IList<string> roles,
+        AuthPortal portal)
     {
         var now = DateTime.UtcNow;
         var accessLifetime = GetAccessTokenLifetime();
         var accessExpiresAt = now.Add(accessLifetime);
-        var accessToken = CreateToken(user, roles, AccessTokenType, accessExpiresAt);
+        var accessToken = CreateToken(user, roles, AccessTokenType, portal, accessExpiresAt);
         var refreshExpiresAt = now.Add(GetRefreshTokenLifetime());
-        var refreshToken = CreateToken(user, roles, RefreshTokenType, refreshExpiresAt);
+        var refreshToken = CreateToken(user, roles, RefreshTokenType, portal, refreshExpiresAt);
 
         return AuthServiceResult<AuthResponse>.Success(
             new AuthResponse(
@@ -267,7 +307,8 @@ public sealed class AuthService(
                 user.Id,
                 user.Email!,
                 user.FullName,
-                roles.ToArray()),
+                roles.ToArray(),
+                user.MustChangePassword),
             refreshToken);
     }
 
@@ -275,6 +316,7 @@ public sealed class AuthService(
         ApplicationUser user,
         IEnumerable<string> roles,
         string tokenType,
+        AuthPortal portal,
         DateTime expiresAt)
     {
         var claims = new List<Claim>
@@ -284,6 +326,7 @@ public sealed class AuthService(
             new(JwtRegisteredClaimNames.Email, user.Email!),
             new(ClaimTypes.Email, user.Email!),
             new(TokenTypeClaim, tokenType),
+            new(PortalClaim, GetPortalName(portal)),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
         };
         claims.AddRange(roles.Select(role => new Claim(ClaimTypes.Role, role)));
@@ -301,6 +344,25 @@ public sealed class AuthService(
 
         return new JwtSecurityTokenHandler().WriteToken(token);
     }
+
+    private static bool IsAllowedInPortal(IEnumerable<string> roles, AuthPortal portal) =>
+        roles.Any(role => IsRoleAllowedInPortal(role, portal));
+
+    private static string[] GetPortalRoles(IEnumerable<string> roles, AuthPortal portal) =>
+        roles.Where(role => IsRoleAllowedInPortal(role, portal)).ToArray();
+
+    private static bool IsRoleAllowedInPortal(string role, AuthPortal portal) =>
+        portal switch
+        {
+            AuthPortal.User => role.Equals(CustomerRole, StringComparison.OrdinalIgnoreCase),
+            AuthPortal.Admin => role.Equals("Admin", StringComparison.OrdinalIgnoreCase) ||
+                                role.Equals("Manager", StringComparison.OrdinalIgnoreCase) ||
+                                role.Equals("Staff", StringComparison.OrdinalIgnoreCase),
+            _ => false
+        };
+
+    private static string GetPortalName(AuthPortal portal) =>
+        portal == AuthPortal.Admin ? "admin" : "user";
 
     private TokenValidationParameters GetValidationParameters() => new()
     {

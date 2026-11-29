@@ -6,6 +6,10 @@ public interface IUserService
 {
     Task<UserListResponse> GetPagedAsync(UserListQuery query, CancellationToken cancellationToken);
     Task<UserResponse?> GetByIdAsync(Guid id, CancellationToken cancellationToken);
+    Task<UserServiceResult<StaffAccountCreatedResponse>> CreateStaffAccountAsync(
+        CreateStaffAccountRequest request,
+        IReadOnlyCollection<string> actorRoles,
+        CancellationToken cancellationToken);
     Task<UserServiceResult<UserResponse>> UpdateAsync(
         Guid id,
         UpdateUserRequest request,
@@ -47,5 +51,6 @@ public sealed record UserServiceResult<T>(
     public bool Succeeded => StatusCode is >= 200 and < 300;
 
     public static UserServiceResult<T> Success(T value) => new(value, 200, []);
+    public static UserServiceResult<T> Created(T value) => new(value, 201, []);
     public static UserServiceResult<T> Failure(int statusCode, params string[] errors) => new(default, statusCode, errors);
 }

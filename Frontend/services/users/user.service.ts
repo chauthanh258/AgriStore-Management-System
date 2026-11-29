@@ -1,5 +1,18 @@
 import apiClient from "../../lib/axios/client";
-import type { PaginatedResponse, UpdateUserRequest, UpdateUserRolesRequest, UserListQuery, UserResponse } from "../../types/api";
+import type {
+  CreateStaffAccountRequest,
+  PaginatedResponse,
+  StaffAccountCreatedResponse,
+  UpdateUserRequest,
+  UpdateUserRolesRequest,
+  UserListQuery,
+  UserResponse
+} from "../../types/api";
+
+export async function createStaffAccount(request: CreateStaffAccountRequest) {
+  const response = await apiClient.post<StaffAccountCreatedResponse>("/api/users/staff", request);
+  return response.data;
+}
 
 export async function getUsers(params: UserListQuery = {}) {
   const response = await apiClient.get<PaginatedResponse<UserResponse>>("/api/users", { params });

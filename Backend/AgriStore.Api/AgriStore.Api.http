@@ -146,9 +146,9 @@ Content-Type: application/json
 	"password": "AgriStore123"
 }
 
-### Đăng nhập và nhận access token
-# Refresh token được API đặt trong HttpOnly cookie.
-POST {{AgriStore.Api_HostAddress}}/api/auth/login
+### Đăng nhập User/Customer
+# Refresh token được API đặt trong HttpOnly cookie riêng cho User portal.
+POST {{AgriStore.Api_HostAddress}}/api/auth/user/login
 Content-Type: application/json
 
 {
@@ -156,11 +156,38 @@ Content-Type: application/json
 	"password": "AgriStore123"
 }
 
-### Refresh access token bằng cookie
-POST {{AgriStore.Api_HostAddress}}/api/auth/refresh
+### Đăng nhập Admin/Manager/Staff
+POST {{AgriStore.Api_HostAddress}}/api/auth/admin/login
+Content-Type: application/json
 
-### Đăng xuất và xóa refresh-token cookie
-POST {{AgriStore.Api_HostAddress}}/api/auth/logout
+{
+	"email": "admin@agristore.local",
+	"password": "AgriStore123"
+}
+
+### Refresh User session bằng cookie
+POST {{AgriStore.Api_HostAddress}}/api/auth/user/refresh
+
+### Refresh Admin session bằng cookie
+POST {{AgriStore.Api_HostAddress}}/api/auth/admin/refresh
+
+### Đăng xuất User
+POST {{AgriStore.Api_HostAddress}}/api/auth/user/logout
+
+### Đăng xuất Admin
+POST {{AgriStore.Api_HostAddress}}/api/auth/admin/logout
+
+### Tạo tài khoản nhân viên (Admin/Manager; mật khẩu tạm chỉ trả về một lần)
+POST {{AgriStore.Api_HostAddress}}/api/users/staff
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+	"fullName": "Nguyen Van B",
+	"email": "new.staff@example.com",
+	"phoneNumber": "0900000001",
+	"role": "Staff"
+}
 
 ### Đổi mật khẩu khi đã đăng nhập
 POST {{AgriStore.Api_HostAddress}}/api/auth/change-password

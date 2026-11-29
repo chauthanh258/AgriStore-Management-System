@@ -85,9 +85,10 @@ Role được ghi trong JWT tại thời điểm đăng nhập. Thay đổi role
 }
 ```
 
-Đăng nhập bằng `POST /api/auth/login`:
+User/Customer đăng nhập bằng `POST /api/auth/user/login`; tài khoản
+Admin/Manager/Staff đăng nhập bằng `POST /api/auth/admin/login`:
 
-Gửi `POST /api/auth/login` với body:
+Hai endpoint nhận cùng body:
 
 ```json
 {
@@ -96,12 +97,17 @@ Gửi `POST /api/auth/login` với body:
 }
 ```
 
-Response chứa `accessToken` (JWT). API đồng thời đặt `refresh token` vào cookie
-`HttpOnly`, nên refresh token không xuất hiện trong JSON response.
+Mỗi endpoint chỉ chấp nhận role tương ứng. Response chứa `accessToken` (JWT);
+API đặt refresh token vào cookie `HttpOnly` riêng cho từng portal, nên refresh
+token không xuất hiện trong JSON response.
 
-Gọi `POST /api/auth/refresh` để cấp access token mới. Cookie refresh token sẽ
-được xoay vòng trong response. Gọi `POST /api/auth/logout` để xóa cookie trên
-client.
+Gọi `POST /api/auth/user/refresh` hoặc `POST /api/auth/admin/refresh` để cấp
+access token mới; cookie được xoay vòng và không thể dùng chéo portal. Đăng
+xuất qua endpoint `/api/auth/user/logout` hoặc `/api/auth/admin/logout` tương ứng.
+
+Admin/Manager tạo tài khoản nhân viên qua `POST /api/users/staff`. Hệ thống sinh
+mật khẩu tạm, chỉ trả về một lần; nhân viên phải đổi mật khẩu ở lần đăng nhập
+quản trị đầu tiên trước khi gọi các API khác.
 
 Đổi mật khẩu dùng `POST /api/auth/change-password` và yêu cầu access token.
 Luồng quên mật khẩu gồm `POST /api/auth/forgot-password` và

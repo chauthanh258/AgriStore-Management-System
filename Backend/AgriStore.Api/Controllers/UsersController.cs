@@ -17,6 +17,32 @@ public sealed class UsersController(
     UserManager<ApplicationUser> userManager,
     IAuthorizationService authorizationService) : ControllerBase
 {
+    /// <summary>Tạo tài khoản nhân viên với mật khẩu tạm dùng một lần.</summary>
+    [HttpPost("staff")]
+    [Authorize(Policy = AuthorizationPolicies.ManageUsers)]
+    [ProducesResponseType(typeof(StaffAccountCreatedResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<StaffAccountCreatedResponse>> CreateStaffAccount(
+        CreateStaffAccountRequest request,
+        CancellationToken cancellationToken)
+    {
+        var (actorId, actorRoles) = await GetActorAsync();
+        if (actorId is null)
+        {
+            return Unauthorized();
+        }
+
+        var result = await userService.CreateStaffAccountAsync(
+            request,
+            actorRoles,
+            cancellationToken);
+        return result.Succeeded
+            ? StatusCode(result.StatusCode, result.Value)
+            : Problem(result);
+    }
+
     /// <summary>Lấy danh sách user theo điều kiện tìm kiếm và phân trang.</summary>
     [HttpGet]
     [Authorize(Policy = PermissionPolicies.UsersRead)]

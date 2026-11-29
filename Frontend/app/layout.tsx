@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import "./globals.css";
 import { AuthProvider } from "../providers/auth-provider";
 
@@ -10,7 +11,11 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="vi">
-      <body><AuthProvider>{children}</AuthProvider></body>
+      <body>
+        <Suspense fallback={<div className="min-h-screen bg-[#f6fbf2]" />}>
+          <AuthProvider>{children}</AuthProvider>
+        </Suspense>
+      </body>
     </html>
   );
 }

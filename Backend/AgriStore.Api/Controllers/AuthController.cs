@@ -12,8 +12,6 @@ public sealed class AuthController(
     IAuthService authService,
     IConfiguration configuration) : ControllerBase
 {
-    private string RefreshCookieName => configuration["Jwt:RefreshCookieName"] ?? "agristore_refresh_token";
-
     [HttpPost("register")]
     [AllowAnonymous]
     [ProducesResponseType(typeof(RegisterResponse), StatusCodes.Status201Created)]
@@ -27,47 +25,87 @@ public sealed class AuthController(
         return result.Succeeded ? StatusCode(result.StatusCode, result.Value) : Problem(result);
     }
 
-    [HttpPost("login")]
+    [HttpPost("user/login")]
     [AllowAnonymous]
     [ProducesResponseType(typeof(AuthResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
-    public async Task<ActionResult<AuthResponse>> Login(
+    public Task<ActionResult<AuthResponse>> LoginUser(
         LoginRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await authService.LoginAsync(request, cancellationToken);
-        if (!result.Succeeded)
-        {
-            return Problem(result);
-        }
-
-        SetRefreshCookie(result.RefreshToken!);
-        return Ok(result.Value);
+        return LoginAsync(request, AuthPortal.User, cancellationToken);
     }
 
-    [HttpPost("refresh")]
+    [HttpPost("admin/login")]
     [AllowAnonymous]
     [ProducesResponseType(typeof(AuthResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
-    public async Task<ActionResult<AuthResponse>> Refresh(CancellationToken cancellationToken)
+    public Task<ActionResult<AuthResponse>> LoginAdmin(
+        LoginRequest request,
+        CancellationToken cancellationToken)
     {
-        Request.Cookies.TryGetValue(RefreshCookieName, out var refreshToken);
-        var result = await authService.RefreshAsync(refreshToken, cancellationToken);
+        return LoginAsync(request, AuthPortal.Admin, cancellationToken);
+    }
+
+    [HttpPost("user/refresh")]
+    [AllowAnonymous]
+    [ProducesResponseType(typeof(AuthResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    public Task<ActionResult<AuthResponse>> RefreshUser(CancellationToken cancellationToken) =>
+        RefreshAsync(AuthPortal.User, cancellationToken);
+
+    [HttpPost("admin/refresh")]
+    [AllowAnonymous]
+    [ProducesResponseType(typeof(AuthResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    public Task<ActionResult<AuthResponse>> RefreshAdmin(CancellationToken cancellationToken) =>
+        RefreshAsync(AuthPortal.Admin, cancellationToken);
+
+    [HttpPost("user/logout")]
+    [AllowAnonymous]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public IActionResult LogoutUser() => Logout(AuthPortal.User);
+
+    [HttpPost("admin/logout")]
+    [AllowAnonymous]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public IActionResult LogoutAdmin() => Logout(AuthPortal.Admin);
+
+    private async Task<ActionResult<AuthResponse>> LoginAsync(
+        LoginRequest request,
+        AuthPortal portal,
+        CancellationToken cancellationToken)
+    {
+        var result = await authService.LoginAsync(request, portal, cancellationToken);
         if (!result.Succeeded)
         {
             return Problem(result);
         }
 
-        SetRefreshCookie(result.RefreshToken!);
+        SetRefreshCookie(result.RefreshToken!, portal);
         return Ok(result.Value);
     }
 
-    [HttpPost("logout")]
-    [AllowAnonymous]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
-    public IActionResult Logout()
+    private async Task<ActionResult<AuthResponse>> RefreshAsync(
+        AuthPortal portal,
+        CancellationToken cancellationToken)
     {
-        Response.Cookies.Delete(RefreshCookieName, GetCookieOptions());
+        Request.Cookies.TryGetValue(GetRefreshCookieName(portal), out var refreshToken);
+        var result = await authService.RefreshAsync(refreshToken, portal, cancellationToken);
+        if (!result.Succeeded)
+        {
+            return Problem(result);
+        }
+
+        SetRefreshCookie(result.RefreshToken!, portal);
+        return Ok(result.Value);
+    }
+
+    private IActionResult Logout(AuthPortal portal)
+    {
+        Response.Cookies.Delete(
+            GetRefreshCookieName(portal),
+            GetCookieOptions(GetCookiePath(portal)));
         return NoContent();
     }
 
@@ -113,20 +151,30 @@ public sealed class AuthController(
         return result.Succeeded ? Ok(result.Value) : Problem(result);
     }
 
-    private void SetRefreshCookie(string refreshToken)
+    private void SetRefreshCookie(string refreshToken, AuthPortal portal)
     {
-        Response.Cookies.Append(RefreshCookieName, refreshToken, GetCookieOptions());
+        Response.Cookies.Append(
+            GetRefreshCookieName(portal),
+            refreshToken,
+            GetCookieOptions(GetCookiePath(portal)));
     }
 
-    private CookieOptions GetCookieOptions() => new()
+    private string GetRefreshCookieName(AuthPortal portal) => portal == AuthPortal.Admin
+        ? configuration["Jwt:AdminRefreshCookieName"] ?? "agristore_admin_refresh_token"
+        : configuration["Jwt:UserRefreshCookieName"] ?? "agristore_user_refresh_token";
+
+    private static string GetCookiePath(AuthPortal portal) =>
+        portal == AuthPortal.Admin ? "/api/auth/admin" : "/api/auth/user";
+
+    private CookieOptions GetCookieOptions(string path) => new()
     {
         HttpOnly = true,
-        Secure = configuration.GetValue("Jwt:RefreshCookieSecure", false),
+        Secure = configuration.GetValue("Jwt:RefreshCookieSecure", true),
         SameSite = Enum.TryParse<SameSiteMode>(
             configuration["Jwt:RefreshCookieSameSite"],
             true,
             out var sameSite) ? sameSite : SameSiteMode.Lax,
-        Path = "/api/auth",
+        Path = path,
         MaxAge = TimeSpan.FromDays(configuration.GetValue("Jwt:RefreshTokenDays", 7))
     };
 

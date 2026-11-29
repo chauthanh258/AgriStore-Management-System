@@ -9,21 +9,34 @@ import type {
   ResetPasswordRequest
 } from "../../types/api";
 
-export async function login(email: string, password: string) {
-  const response = await apiClient.post<AuthResponse>("/api/auth/login", { email, password });
+export type AuthPortal = "user" | "admin";
+
+function getPortalStorageKeys(portal: AuthPortal) {
+  return {
+    accessToken: `agristore_${portal}_access_token`,
+    session: `agristore_${portal}_auth_session`
+  };
+}
+
+export async function login(email: string, password: string, portal: AuthPortal) {
+  const response = await apiClient.post<AuthResponse>(`/api/auth/${portal}/login`, { email, password });
   if (typeof window !== "undefined") {
-    window.localStorage.setItem("agristore_access_token", response.data.accessToken);
-    window.localStorage.setItem("agristore_auth_session", JSON.stringify(response.data));
+    const keys = getPortalStorageKeys(portal);
+    window.localStorage.setItem(keys.accessToken, response.data.accessToken);
+    window.localStorage.setItem(keys.session, JSON.stringify(response.data));
   }
   return response.data;
 }
 
-export async function logout() {
+export async function logout(portal: AuthPortal) {
   try {
-    await apiClient.post("/api/auth/logout");
+    await apiClient.post(`/api/auth/${portal}/logout`);
   } finally {
-    if (typeof window !== "undefined") window.localStorage.removeItem("agristore_access_token");
-    if (typeof window !== "undefined") window.localStorage.removeItem("agristore_auth_session");
+    if (typeof window !== "undefined") {
+      const keys = getPortalStorageKeys(portal);
+      window.localStorage.removeItem(keys.accessToken);
+      window.localStorage.removeItem(keys.session);
+    }
   }
 }
 
@@ -32,11 +45,12 @@ export async function register(request: RegisterRequest) {
   return response.data;
 }
 
-export async function refreshSession() {
-  const response = await apiClient.post<AuthResponse>("/api/auth/refresh");
+export async function refreshSession(portal: AuthPortal) {
+  const response = await apiClient.post<AuthResponse>(`/api/auth/${portal}/refresh`);
   if (typeof window !== "undefined") {
-    window.localStorage.setItem("agristore_access_token", response.data.accessToken);
-    window.localStorage.setItem("agristore_auth_session", JSON.stringify(response.data));
+    const keys = getPortalStorageKeys(portal);
+    window.localStorage.setItem(keys.accessToken, response.data.accessToken);
+    window.localStorage.setItem(keys.session, JSON.stringify(response.data));
   }
 
   return response.data;

@@ -28,7 +28,7 @@ public sealed class OrderPaymentReportApiTests
         Assert.Equal(HttpStatusCode.Unauthorized, anonymousResponse.StatusCode);
 
         var customerLogin = await client.PostAsJsonAsync(
-            "/api/auth/login",
+            "/api/auth/user/login",
             new LoginRequest
             {
                 Email = "customer@agristore.local",
@@ -48,7 +48,7 @@ public sealed class OrderPaymentReportApiTests
         Assert.Equal(HttpStatusCode.Forbidden, customerOrderResponse.StatusCode);
 
         var staffLogin = await client.PostAsJsonAsync(
-            "/api/auth/login",
+            "/api/auth/admin/login",
             new LoginRequest
             {
                 Email = "staff@agristore.local",

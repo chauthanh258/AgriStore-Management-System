@@ -12,6 +12,7 @@ import {
 import { users as mockUsers } from "../../../data/admin-mock";
 import { useAuth } from "../../../providers/auth-provider";
 import {
+  createStaffAccount,
   getUserById,
   getUserRoles,
   getUsers,
@@ -113,7 +114,7 @@ function toUserResponse(user: AdminUser | UserResponse): UserResponse {
 }
 
 export default function StaffPage() {
-  const { hasPermission, permissionError } = useAuth();
+  const { hasPermission, permissionError, session } = useAuth();
   const canViewUsers = useMock || hasPermission("users.read") || hasPermission("users.manage");
   const canManageUsers = useMock || hasPermission("users.manage");
   const canAssignRoles = useMock || hasPermission("users.assign_roles");
@@ -127,6 +128,8 @@ export default function StaffPage() {
   const [userModal, setUserModal] = useState(false);
   const [editingUser, setEditingUser] = useState<UserResponse | null>(null);
   const [userForm, setUserForm] = useState<UserFormData>(emptyUserForm);
+  const [staffRole, setStaffRole] = useState<"Manager" | "Staff">("Staff");
+  const [createdAccount, setCreatedAccount] = useState<{ email: string; temporaryPassword: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   // Role assignment modal
@@ -247,6 +250,8 @@ export default function StaffPage() {
   function openCreateUser() {
     setEditingUser(null);
     setUserForm({ ...emptyUserForm, isActive: true });
+    setStaffRole("Staff");
+    setCreatedAccount(null);
     setError("");
     setUserModal(true);
   }
@@ -290,8 +295,6 @@ export default function StaffPage() {
           await setUserStatus(editingUser.id, isActive);
         }
       } else {
-        // Note: Create user typically uses Register endpoint
-        // For now we'll just update mock data if in mock mode
         if (useMock) {
           const newUser: UserResponse = {
             id: `user-${Date.now()}`,
@@ -307,8 +310,16 @@ export default function StaffPage() {
           };
           setApiUsers((prev) => (prev ? [newUser, ...prev] : [newUser]));
         } else {
-          setError("Tạo tài khoản mới cần sử dụng API đăng ký (Register). Chỉ hỗ trợ sửa thông tin.");
-          return;
+          const created = await createStaffAccount({
+            fullName: userForm.fullName.trim(),
+            email: userForm.email.trim(),
+            phoneNumber: userForm.phoneNumber?.trim() || undefined,
+            role: staffRole
+          });
+          setCreatedAccount({
+            email: created.user.email ?? userForm.email.trim(),
+            temporaryPassword: created.temporaryPassword
+          });
         }
       }
       setUserModal(false);
@@ -680,7 +691,18 @@ export default function StaffPage() {
               />
             </label>
             {canAssignRoles && <label className="text-xs sm:col-span-2">
-              Vai trò
+              {editingUser ? "Vai trò" : "Vai trò nhân viên"}
+              {!editingUser && (
+                <select
+                  className="mt-1 w-full rounded-lg border p-3"
+                  value={staffRole}
+                  onChange={(event) => setStaffRole(event.target.value as "Manager" | "Staff")}
+                >
+                  <option value="Staff">Staff</option>
+                  {session?.roles.includes("Admin") && <option value="Manager">Manager</option>}
+                </select>
+              )}
+              {editingUser && <>
               <select
                 multiple
                 className="mt-1 w-full rounded-lg border p-3"
@@ -697,6 +719,7 @@ export default function StaffPage() {
                 ))}
               </select>
               <small className="block text-[10px] text-[#66736a] mt-1">Giữ Ctrl/Cmd để chọn nhiều</small>
+              </>}
             </label>}
             <label className="text-xs sm:col-span-2 flex items-center gap-2">
               <input
@@ -711,6 +734,39 @@ export default function StaffPage() {
               <div className="col-span-2 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-600">{error}</div>
             )}
           </form>
+        </AdminModal>
+      )}
+
+      {createdAccount && (
+        <AdminModal
+          title="Tài khoản nhân viên đã được tạo"
+          description="Hãy chuyển thông tin mật khẩu tạm cho nhân viên qua kênh an toàn. Mật khẩu này chỉ hiển thị lần này."
+          onClose={() => setCreatedAccount(null)}
+          footer={
+            <button
+              type="button"
+              className="rounded-lg bg-[#006948] px-4 py-2 text-xs font-bold text-white"
+              onClick={() => setCreatedAccount(null)}
+            >
+              Đã lưu an toàn
+            </button>
+          }
+        >
+          <div className="space-y-4 text-sm">
+            <div>
+              <p className="text-xs text-[#66736a]">Email đăng nhập</p>
+              <p className="mt-1 font-semibold">{createdAccount.email}</p>
+            </div>
+            <div>
+              <p className="text-xs text-[#66736a]">Mật khẩu tạm (hiển thị một lần)</p>
+              <code className="mt-1 block select-all rounded-lg bg-[#f1f6ee] p-3 font-mono font-bold">
+                {createdAccount.temporaryPassword}
+              </code>
+            </div>
+            <p className="text-xs text-[#66736a]">
+              Nhân viên sẽ phải đổi mật khẩu này trước khi truy cập các chức năng quản trị.
+            </p>
+          </div>
         </AdminModal>
       )}
 

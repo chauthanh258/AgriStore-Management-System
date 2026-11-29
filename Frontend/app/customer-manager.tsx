@@ -87,6 +87,7 @@ function readServerToken() {
 async function apiRequest<T>(token: string, path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(`${apiBase}${path}`, {
     ...init,
+    credentials: "include",
     headers: {
       Accept: "application/json",
       ...(init.body ? { "Content-Type": "application/json" } : {}),
@@ -183,7 +184,7 @@ export default function CustomerManager() {
     setLoading(true);
     setError("");
     try {
-      const result = await apiRequest<{ accessToken: string; roles: string[] }>("", "/api/auth/login", {
+      const result = await apiRequest<{ accessToken: string; roles: string[] }>("", "/api/auth/admin/login", {
         method: "POST",
         body: JSON.stringify({ email, password }),
       });
@@ -201,12 +202,18 @@ export default function CustomerManager() {
     }
   }
 
-  function logout() {
-    sessionStorage.removeItem("agristore-access-token");
-    window.dispatchEvent(new Event(tokenChangedEvent));
-    setSelectedId("");
-    setNotice("");
-    setCustomers([]);
+  async function logout() {
+    try {
+      await apiRequest("", "/api/auth/admin/logout", { method: "POST" });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Không thể kết thúc phiên quản trị.");
+    } finally {
+      sessionStorage.removeItem("agristore-access-token");
+      window.dispatchEvent(new Event(tokenChangedEvent));
+      setSelectedId("");
+      setNotice("");
+      setCustomers([]);
+    }
   }
 
   async function refreshSelected(customerId: string) {

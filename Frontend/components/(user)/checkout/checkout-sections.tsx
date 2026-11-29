@@ -217,8 +217,8 @@ export function CheckoutSections() {
       await orderRepository.createOnlineOrder({
         customerId: session.userId,
         shippingAddressId: selectedAddressId,
-        shippingMethodId: "delivery-2h",
-        warehouseId: "warehouse-central",
+        shippingMethodId: "a0000000-0000-0000-0000-000000000001",
+        warehouseId: "40000000-0000-0000-0000-000000000001",
         note: "Giao trong giờ hành chính",
         items: entries.map(({ product, quantity }) => ({
           productId: product.id,
@@ -229,13 +229,14 @@ export function CheckoutSections() {
       router.push("/dat-hang/thanh-cong");
     } catch (cause) {
       setError(getApiErrorMessage(cause));
+      console.error("Failed to create order:", cause);
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <main className="mx-auto min-h-[600px] max-w-7xl px-6 py-6">
+    <main className="mx-auto w-7xl px-6 py-6">
       <StepProgress />
       <div className="grid gap-5 lg:grid-cols-[1.6fr_.8fr]">
         <section className="space-y-4">
@@ -442,7 +443,7 @@ export function CheckoutSections() {
             onClick={submit}
             className="w-full rounded-lg bg-[var(--green)] px-4 py-3 font-bold text-white disabled:opacity-50"
           >
-            {loading ? "Đang xử lý..." : "🔒 Xác nhận đặt hàng"}
+            {loading ? "Đang xử lý..." : "Xác nhận đặt hàng"}
           </button>
         </aside>
       </div>

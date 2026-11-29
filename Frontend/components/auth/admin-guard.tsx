@@ -1,25 +1,41 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 import { useAuth } from "../../providers/auth-provider";
+import { AdminShell } from "../admin/admin-shell";
 
 export function AdminGuard({ children }: { children: React.ReactNode }) {
   const { loading, session, hasRole } = useAuth();
+  const pathname = usePathname();
+  const isLoginPage = pathname === "/admin/login";
+  const isPasswordChangePage = pathname === "/admin/doi-mat-khau";
+
   useEffect(() => {
-    if (!loading && !session) {
+    if (!loading && !session && !isLoginPage) {
       const returnUrl = `${window.location.pathname}${window.location.search}`;
       window.location.replace(
-        `/dang-nhap?returnUrl=${encodeURIComponent(returnUrl)}`
+        `/admin/login?returnUrl=${encodeURIComponent(returnUrl)}`
       );
     }
-  }, [loading, session]);
-  if (loading || !session)
+    if (!loading && session && isLoginPage) {
+      window.location.replace(
+        session.mustChangePassword ? "/admin/doi-mat-khau" : "/admin/dashboard"
+      );
+    }
+    if (!loading && session?.mustChangePassword && !isPasswordChangePage) {
+      window.location.replace("/admin/doi-mat-khau");
+    }
+  }, [isLoginPage, isPasswordChangePage, loading, session]);
+
+  if (loading || (!session && !isLoginPage))
     return (
       <div className="grid min-h-screen place-items-center bg-[#f6fbf2] text-sm text-[#66736a]">
         Đang kiểm tra phiên đăng nhập...
       </div>
     );
+  if (isLoginPage && !session) return children;
   if (!hasRole("Admin", "Manager", "Staff"))
     return (
       <div className="grid min-h-screen place-items-center bg-[#f6fbf2] p-6">
@@ -42,5 +58,10 @@ export function AdminGuard({ children }: { children: React.ReactNode }) {
         </div>
       </div>
     );
-  return children;
+  if (session?.mustChangePassword) {
+    return isPasswordChangePage ? children : null;
+  }
+  if (isPasswordChangePage) return children;
+  if (isLoginPage) return null;
+  return <AdminShell>{children}</AdminShell>;
 }
