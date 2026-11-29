@@ -183,6 +183,8 @@ public sealed class OrderService(
         UpdateOrderRequest request,
         CancellationToken cancellationToken)
     {
+        await using var transaction = await dbContext.Database
+            .BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
         var order = await dbContext.Orders
             .SingleOrDefaultAsync(item => item.Id == id, cancellationToken);
 
@@ -196,6 +198,11 @@ public sealed class OrderService(
             throw new InvalidOperationException(
                 "Chỉ được sửa đơn hàng đang ở trạng thái Pending.");
         }
+
+        var oldWarehouseId = order.WarehouseId;
+        var oldDetails = await dbContext.OrderDetails
+            .Where(item => item.OrderId == order.Id)
+            .ToListAsync(cancellationToken);
 
         var isOnlineOrder = order.ShippingAddressId.HasValue ||
                             order.ShippingMethodId.HasValue;
@@ -245,12 +252,12 @@ public sealed class OrderService(
             request.Items,
             cancellationToken);
 
-        var oldDetails = await dbContext.OrderDetails
-            .Where(item => item.OrderId == order.Id)
-            .ToListAsync(cancellationToken);
-
-        await using var transaction = await dbContext.Database
-            .BeginTransactionAsync(cancellationToken);
+        await ApplyReservationChangesAsync(
+            oldWarehouseId,
+            oldDetails,
+            order.WarehouseId,
+            details,
+            cancellationToken);
 
         if (order.CouponId.HasValue)
         {
@@ -332,12 +339,33 @@ public sealed class OrderService(
                 .Where(item => item.OrderId == order.Id)
                 .ToListAsync(cancellationToken);
 
+            await ApplyReservationChangesAsync(
+                order.WarehouseId,
+                details,
+                null,
+                [],
+                cancellationToken);
+
             await CreateOrderStockTransactionAsync(
                 order,
                 details,
                 StockTransactionTypes.Export,
                 $"Xuất kho cho đơn hàng {order.Code}",
                 order.UserId,
+                cancellationToken);
+        }
+        else if (order.Status == "Pending" && nextStatus == "Cancelled")
+        {
+            var details = await dbContext.OrderDetails
+                .AsNoTracking()
+                .Where(item => item.OrderId == order.Id)
+                .ToListAsync(cancellationToken);
+
+            await ApplyReservationChangesAsync(
+                order.WarehouseId,
+                details,
+                null,
+                [],
                 cancellationToken);
         }
         else if (order.Status == "Confirmed" && nextStatus == "Cancelled")
@@ -538,6 +566,16 @@ public sealed class OrderService(
             IsolationLevel.Serializable,
             cancellationToken);
 
+        if (status == "Pending")
+        {
+            await ApplyReservationChangesAsync(
+                null,
+                [],
+                order.WarehouseId,
+                details,
+                cancellationToken);
+        }
+
         dbContext.Orders.Add(order);
         dbContext.OrderDetails.AddRange(details);
 
@@ -587,6 +625,85 @@ public sealed class OrderService(
         if (!result.Succeeded)
         {
             throw new InvalidOperationException(string.Join(" ", result.Errors));
+        }
+    }
+
+    private async Task ApplyReservationChangesAsync(
+        Guid? oldWarehouseId,
+        IReadOnlyCollection<OrderDetail> oldDetails,
+        Guid? newWarehouseId,
+        IReadOnlyCollection<OrderDetail> newDetails,
+        CancellationToken cancellationToken)
+    {
+        if (oldDetails.Count == 0 && newDetails.Count == 0)
+        {
+            return;
+        }
+
+        var changes = new Dictionary<(Guid WarehouseId, Guid ProductId), decimal>();
+
+        if (oldDetails.Count > 0)
+        {
+            var warehouseId = await ResolveWarehouseIdAsync(oldWarehouseId, cancellationToken);
+            foreach (var detail in oldDetails)
+            {
+                var key = (warehouseId, detail.ProductId);
+                changes[key] = changes.GetValueOrDefault(key) - detail.Quantity;
+            }
+        }
+
+        if (newDetails.Count > 0)
+        {
+            var warehouseId = await ResolveWarehouseIdAsync(newWarehouseId, cancellationToken);
+            foreach (var detail in newDetails)
+            {
+                var key = (warehouseId, detail.ProductId);
+                changes[key] = changes.GetValueOrDefault(key) + detail.Quantity;
+            }
+        }
+
+        var warehouseIds = changes.Keys.Select(key => key.WarehouseId).Distinct().ToArray();
+        var productIds = changes.Keys.Select(key => key.ProductId).Distinct().ToArray();
+        var inventories = await dbContext.Inventories
+            .Where(item => warehouseIds.Contains(item.WarehouseId) &&
+                           productIds.Contains(item.ProductId))
+            .ToListAsync(cancellationToken);
+        var inventoryByKey = inventories.ToDictionary(
+            item => (item.WarehouseId, item.ProductId));
+        var updatedReservations = new List<(Inventory Inventory, decimal ReservedQuantity)>();
+
+        foreach (var (key, change) in changes)
+        {
+            if (change == 0)
+            {
+                continue;
+            }
+
+            if (!inventoryByKey.TryGetValue(key, out var inventory))
+            {
+                throw new InvalidOperationException(
+                    $"Sản phẩm {key.ProductId} chưa có tồn kho tại kho được chọn.");
+            }
+
+            var reservedQuantity = inventory.ReservedQuantity + change;
+            if (reservedQuantity < 0)
+            {
+                throw new InvalidOperationException(
+                    $"Số lượng giữ chỗ của sản phẩm {key.ProductId} không hợp lệ.");
+            }
+
+            if (reservedQuantity > inventory.Quantity)
+            {
+                throw new InvalidOperationException(
+                    $"Sản phẩm {key.ProductId} không đủ tồn khả dụng trong kho.");
+            }
+
+            updatedReservations.Add((inventory, reservedQuantity));
+        }
+
+        foreach (var (inventory, reservedQuantity) in updatedReservations)
+        {
+            inventory.ReservedQuantity = reservedQuantity;
         }
     }
 
