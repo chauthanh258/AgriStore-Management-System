@@ -4,6 +4,7 @@ using System.Text;
 using AgriStore.Api.Data;
 using AgriStore.Api.Domain.Entities;
 using AgriStore.Api.Security;
+using AgriStore.Api.Realtime;
 using AgriStore.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -28,8 +29,11 @@ var jwtKey = builder.Configuration["Jwt:Key"]
 //         "Jwt:Key phải là secret riêng tối thiểu 32 bytes, được cấu hình qua User Secrets hoặc secret store.");
 // }
 
-builder.Services.AddDbContext<ApplicationDbContext>(options =>
-    options.UseNpgsql(connectionString));
+builder.Services.AddScoped<AuditLogInterceptor>();
+builder.Services.AddDbContext<ApplicationDbContext>((services, options) =>
+    options
+        .UseNpgsql(connectionString)
+        .AddInterceptors(services.GetRequiredService<AuditLogInterceptor>()));
 
 builder.Services.AddCors(options =>
 {
@@ -64,6 +68,17 @@ builder.Services
     {
         options.Events = new JwtBearerEvents
         {
+            OnMessageReceived = context =>
+            {
+                var accessToken = context.Request.Query["access_token"];
+                if (!string.IsNullOrEmpty(accessToken) &&
+                    context.HttpContext.Request.Path.StartsWithSegments("/hubs/live-events"))
+                {
+                    context.Token = accessToken;
+                }
+
+                return Task.CompletedTask;
+            },
             OnTokenValidated = async context =>
             {
                 var userManager = context.HttpContext.RequestServices
@@ -133,8 +148,15 @@ builder.Services.AddScoped<ICategoryService, CategoryService>();
 builder.Services.AddScoped<ICustomerService, CustomerService>();
 builder.Services.AddScoped<IWarehouseService, WarehouseService>();
 builder.Services.AddScoped<IUnitService, UnitService>();
+builder.Services.AddScoped<IShippingMethodService, ShippingMethodService>();
 builder.Services.AddScoped<IProductService, ProductService>();
 builder.Services.AddScoped<IProductReviewService, ProductReviewService>();
+builder.Services.AddScoped<INotificationService, NotificationService>();
+builder.Services.AddScoped<IAuditLogService, AuditLogService>();
+builder.Services.AddSignalR();
+builder.Services.AddScoped<IRealtimeNotifier, SignalRRealtimeNotifier>();
+builder.Services.AddScoped<RealtimeEventQueue>();
+builder.Services.AddScoped<LowStockNotificationPublisher>();
 builder.Services.Configure<CloudinaryOptions>(
     builder.Configuration.GetSection(CloudinaryOptions.SectionName));
 builder.Services.AddSingleton<ICloudinaryImageClient, CloudinaryImageClient>();
@@ -201,6 +223,7 @@ app.UseStaticFiles(new StaticFileOptions
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapHub<LiveEventsHub>("/hubs/live-events");
 
 using (var scope = app.Services.CreateScope())
 {

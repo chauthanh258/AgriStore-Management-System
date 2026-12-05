@@ -17,6 +17,39 @@ public sealed class UsersController(
     UserManager<ApplicationUser> userManager,
     IAuthorizationService authorizationService) : ControllerBase
 {
+    [HttpGet("me")]
+    [Authorize(Roles = SystemRoles.Admin + "," + SystemRoles.Manager + "," + SystemRoles.Staff)]
+    [ProducesResponseType(typeof(UserResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<UserResponse>> GetOwnProfile(CancellationToken cancellationToken)
+    {
+        var userId = GetCurrentUserId();
+        if (userId is null) return Unauthorized();
+
+        var user = await userService.GetByIdAsync(userId.Value, cancellationToken);
+        return user is null ? NotFound() : Ok(user);
+    }
+
+    [HttpPut("me")]
+    [Authorize(Roles = SystemRoles.Admin + "," + SystemRoles.Manager + "," + SystemRoles.Staff)]
+    [ProducesResponseType(typeof(UserResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<UserResponse>> UpdateOwnProfile(
+        UpdateOwnProfileRequest request,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetCurrentUserId();
+        if (userId is null) return Unauthorized();
+
+        var result = await userService.UpdateOwnProfileAsync(
+            userId.Value,
+            request,
+            cancellationToken);
+        return result.Succeeded ? Ok(result.Value) : Problem(result);
+    }
+
     /// <summary>Tạo tài khoản nhân viên với mật khẩu tạm dùng một lần.</summary>
     [HttpPost("staff")]
     [Authorize(Policy = AuthorizationPolicies.ManageUsers)]
@@ -225,6 +258,12 @@ public sealed class UsersController(
 
         var actorRoles = await userManager.GetRolesAsync(actor);
         return (actorId, actorRoles.ToArray());
+    }
+
+    private Guid? GetCurrentUserId()
+    {
+        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+        return Guid.TryParse(userIdValue, out var userId) ? userId : null;
     }
 
     private ObjectResult Problem(UserServiceResult<UserResponse> result)

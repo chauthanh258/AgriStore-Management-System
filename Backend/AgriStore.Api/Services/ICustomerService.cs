@@ -19,6 +19,17 @@ public interface ICustomerService
         CancellationToken cancellationToken
     );
 
+    Task<CustomerResponse?> GetByUserIdAsync(
+        Guid userId,
+        CancellationToken cancellationToken
+    );
+
+    Task<CustomerResponse?> UpdateAccountProfileAsync(
+        Guid userId,
+        UpdateAccountProfileRequest request,
+        CancellationToken cancellationToken
+    );
+
     Task<CustomerResponse> CreateAsync(
         CreateCustomerRequest request,
         CancellationToken cancellationToken

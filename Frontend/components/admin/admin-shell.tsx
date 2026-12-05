@@ -14,6 +14,8 @@ import {
   MessageSquare,
   Ticket,
   BarChart3,
+  Bell,
+  ClipboardList,
   UserCog,
   Sparkles,
   Search,
@@ -22,8 +24,9 @@ import {
   Leaf,
 } from "lucide-react";
 import { AdminAccountMenu } from "./admin-account-menu";
+import { AdminNotificationLink } from "./admin-notification-link";
 import { useAuth } from "../../providers/auth-provider";
-import { ADMIN_NAV_PERMISSION_BY_SLUG } from "../../lib/admin-permissions";
+import { ADMIN_NAV_PERMISSION_BY_SLUG, isAdminOnlyRoute } from "../../lib/admin-permissions";
 
 const groups = [
   { title: "TỔNG QUAN", links: [["dashboard", Home, "Tổng quan"]] },
@@ -54,6 +57,9 @@ const groups = [
     title: "HỆ THỐNG",
     links: [
       ["reports", BarChart3, "Báo cáo & Thống kê"],
+      ["shipping-methods", Truck, "Phương thức vận chuyển"],
+      ["notifications", Bell, "Thông báo"],
+      ["audit-logs", ClipboardList, "Nhật ký hoạt động"],
       ["staff", UserCog, "Nhân viên & Phân quyền"]
     ]
   }
@@ -61,12 +67,13 @@ const groups = [
 
 export function AdminShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const { hasPermission, permissionError, permissionLoading } = useAuth();
+  const { hasPermission, hasRole, permissionError, permissionLoading } = useAuth();
   const canAccessSlug = (slug: string) => {
     const requiredPermissions = ADMIN_NAV_PERMISSION_BY_SLUG[slug];
     return Boolean(
       !permissionLoading &&
       !permissionError &&
+      (!isAdminOnlyRoute(`/admin/${slug}`) || hasRole("Admin")) &&
       requiredPermissions?.some(hasPermission)
     );
   };
@@ -151,6 +158,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
               Nhập kho
             </button>
           )}
+          <AdminNotificationLink />
           <Leaf className="h-4 w-4 text-[#006948]" />
           <AdminAccountMenu />
         </header>

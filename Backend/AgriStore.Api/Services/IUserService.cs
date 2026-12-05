@@ -6,6 +6,10 @@ public interface IUserService
 {
     Task<UserListResponse> GetPagedAsync(UserListQuery query, CancellationToken cancellationToken);
     Task<UserResponse?> GetByIdAsync(Guid id, CancellationToken cancellationToken);
+    Task<UserServiceResult<UserResponse>> UpdateOwnProfileAsync(
+        Guid userId,
+        UpdateOwnProfileRequest request,
+        CancellationToken cancellationToken);
     Task<UserServiceResult<StaffAccountCreatedResponse>> CreateStaffAccountAsync(
         CreateStaffAccountRequest request,
         IReadOnlyCollection<string> actorRoles,

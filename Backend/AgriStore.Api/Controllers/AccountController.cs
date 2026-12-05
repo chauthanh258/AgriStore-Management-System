@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using AgriStore.Api.DTOs.Customers;
+using AgriStore.Api.DTOs.Orders;
 using AgriStore.Api.Security;
 using AgriStore.Api.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -10,8 +11,76 @@ namespace AgriStore.Api.Controllers;
 [ApiController]
 [Route("api/account")]
 [Authorize(Roles = SystemRoles.Customer)]
-public sealed class AccountController(ICustomerService customerService) : ControllerBase
+public sealed class AccountController(
+    ICustomerService customerService,
+    IOrderService orderService) : ControllerBase
 {
+    [HttpGet("profile")]
+    [ProducesResponseType(typeof(CustomerResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<CustomerResponse>> GetProfile(
+        CancellationToken cancellationToken)
+    {
+        var userId = GetCurrentUserId();
+        if (userId is null) return Unauthorized();
+
+        var profile = await customerService.GetByUserIdAsync(userId.Value, cancellationToken);
+        return profile is null
+            ? NotFound("Tài khoản chưa có hồ sơ khách hàng.")
+            : Ok(profile);
+    }
+
+    [HttpPut("profile")]
+    [ProducesResponseType(typeof(CustomerResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<CustomerResponse>> UpdateProfile(
+        [FromBody] UpdateAccountProfileRequest request,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetCurrentUserId();
+        if (userId is null) return Unauthorized();
+
+        try
+        {
+            var profile = await customerService.UpdateAccountProfileAsync(
+                userId.Value,
+                request,
+                cancellationToken);
+            return profile is null
+                ? NotFound("Tài khoản chưa có hồ sơ khách hàng.")
+                : Ok(profile);
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Không thể cập nhật hồ sơ.",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict
+            });
+        }
+    }
+
+    [HttpGet("orders")]
+    [ProducesResponseType(typeof(OrderListResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<OrderListResponse>> GetOrders(
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 10,
+        [FromQuery] Guid? orderId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var userId = GetCurrentUserId();
+        if (userId is null) return Unauthorized();
+
+        return Ok(await orderService.GetCustomerOrdersAsync(
+            userId.Value,
+            page,
+            pageSize,
+            cancellationToken,
+            orderId));
+    }
+
     [HttpGet("addresses")]
     [ProducesResponseType(typeof(IReadOnlyCollection<AddressResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -78,13 +147,38 @@ public sealed class AccountController(ICustomerService customerService) : Contro
         return updated ? NoContent() : NotFound();
     }
 
-    private async Task<Guid?> GetCustomerIdAsync(CancellationToken cancellationToken)
+    [HttpDelete("addresses/{addressId:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> DeleteAddress(
+        Guid addressId,
+        CancellationToken cancellationToken)
+    {
+        var customerId = await GetCustomerIdAsync(cancellationToken);
+        if (customerId is null) return NotFound("Tài khoản chưa có hồ sơ khách hàng.");
+
+        var deleted = await customerService.DeleteAddressAsync(
+            customerId.Value,
+            addressId,
+            cancellationToken);
+        return deleted ? NoContent() : NotFound();
+    }
+
+    private Guid? GetCurrentUserId()
     {
         var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier)
             ?? User.FindFirstValue("sub");
 
         return Guid.TryParse(userIdValue, out var userId)
-            ? await customerService.GetIdByUserIdAsync(userId, cancellationToken)
+            ? userId
+            : null;
+    }
+
+    private async Task<Guid?> GetCustomerIdAsync(CancellationToken cancellationToken)
+    {
+        var userId = GetCurrentUserId();
+        return userId.HasValue
+            ? await customerService.GetIdByUserIdAsync(userId.Value, cancellationToken)
             : null;
     }
 }

@@ -8,6 +8,7 @@ import { productRepository } from "../../../services/products/product.repository
 import { fallbackImage, formatCurrency } from "../../../lib/formatters";
 import type { Category, Product } from "../../../types/api";
 import { AccountMenu } from "./account-menu";
+import { UserNotificationLink } from "./user-notification-link";
 
 export function SiteHeader() {
   const { count } = useCart();
@@ -182,6 +183,7 @@ export function SiteHeader() {
             {count}
           </strong>
         </Link>
+        <UserNotificationLink />
         <AccountMenu />
       </div>
       <nav className="mx-auto flex h-12 max-w-7xl items-center gap-6 px-6 text-xs text-[#526258]">

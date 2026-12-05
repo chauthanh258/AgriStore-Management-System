@@ -53,6 +53,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [permissionResult, setPermissionResult] = useState<PermissionResult | null>(null);
 
+  // Listen for token refresh events from axios interceptor
+  useEffect(() => {
+    const handleTokenRefreshed = (event: CustomEvent<AuthResponse>) => {
+      if (event.detail && event.detail.accessToken) {
+        setSession(event.detail);
+      }
+    };
+
+    window.addEventListener("auth:token-refreshed", handleTokenRefreshed as EventListener);
+    return () => {
+      window.removeEventListener("auth:token-refreshed", handleTokenRefreshed as EventListener);
+    };
+  }, [portal]);
+
   useEffect(() => {
     let active = true;
     const restore = async () => {

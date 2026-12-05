@@ -39,6 +39,24 @@ public sealed record UpdateCustomerRequest(
     DateTime? DateOfBirth,
     string? Notes);
 
+public sealed record UpdateAccountProfileRequest(
+    [param: Required(ErrorMessage = "Họ tên là bắt buộc.")]
+    [param: StringLength(200)]
+    string FullName,
+
+    [param: Required(ErrorMessage = "Số điện thoại là bắt buộc.")]
+    [param: StringLength(30)]
+    [param: RegularExpression(@"^0\d{9,10}$", ErrorMessage = "Số điện thoại không hợp lệ.")]
+    string Phone,
+
+    [param: StringLength(50)]
+    string? Gender,
+
+    DateTime? DateOfBirth,
+
+    [param: StringLength(1000)]
+    string? Notes);
+
 public sealed record CustomerListQuery(
     int Page = 1,
     int PageSize = 20,

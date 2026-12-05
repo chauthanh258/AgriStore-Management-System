@@ -15,7 +15,9 @@ import {
 } from "../../../services/customers/customer.service";
 import { productRepository } from "../../../services/products/product.repository";
 import { orderRepository } from "../../../services/orders/order.repository";
+import { getShippingMethods } from "../../../services/shipping-methods/shipping-method.service";
 import type { Address, AddressRequest, Product } from "../../../types/api";
+import type { ShippingMethod } from "../../../types/shipping-method";
 
 const emptyAddress: AddressRequest = {
   receiverName: "",
@@ -43,7 +45,9 @@ export function CheckoutSections() {
   const router = useRouter();
   const [products, setProducts] = useState<Product[]>([]);
   const [addresses, setAddresses] = useState<Address[]>([]);
+  const [shippingMethods, setShippingMethods] = useState<ShippingMethod[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState("");
+  const [selectedShippingMethodId, setSelectedShippingMethodId] = useState("");
   const [addressForm, setAddressForm] = useState<AddressRequest>(emptyAddress);
   const [showAddressForm, setShowAddressForm] = useState(false);
   const [editingAddressId, setEditingAddressId] = useState<string | null>(null);
@@ -66,27 +70,40 @@ export function CheckoutSections() {
     let active = true;
     const timer = window.setTimeout(() => {
       setLoadingData(true);
-      Promise.all([
+      Promise.allSettled([
         Promise.allSettled(productIds.map((id) => productRepository.getProductById(id))),
-        getAccountAddresses()
-      ])
-        .then(([productResults, addressResult]) => {
+        getAccountAddresses(),
+        getShippingMethods({ isActive: true })
+      ]).then(([productResult, addressResult, shippingResult]) => {
           if (!active) return;
-          setProducts(
-            productResults
+          if (productResult.status === "fulfilled") {
+            setProducts(
+              productResult.value
               .filter(
                 (result): result is PromiseFulfilledResult<Product> =>
                   result.status === "fulfilled"
               )
               .map((result) => result.value)
-          );
-          setAddresses(addressResult);
-          const defaultAddress = addressResult.find((address) => address.isDefault);
-          setSelectedAddressId(defaultAddress?.id ?? addressResult[0]?.id ?? "");
-          setShowAddressForm(addressResult.length === 0);
-        })
-        .catch((cause) => {
-          if (active) setError(getApiErrorMessage(cause));
+            );
+          }
+          if (addressResult.status === "fulfilled") {
+            setAddresses(addressResult.value);
+            const defaultAddress = addressResult.value.find((address) => address.isDefault);
+            setSelectedAddressId(defaultAddress?.id ?? addressResult.value[0]?.id ?? "");
+            setShowAddressForm(addressResult.value.length === 0);
+          } else {
+            setError(getApiErrorMessage(addressResult.reason));
+          }
+          if (shippingResult.status === "fulfilled") {
+            setShippingMethods(shippingResult.value.items);
+            setSelectedShippingMethodId((current) =>
+              shippingResult.value.items.some((method) => method.id === current)
+                ? current
+                : shippingResult.value.items[0]?.id ?? ""
+            );
+          } else {
+            setError(getApiErrorMessage(shippingResult.reason));
+          }
         })
         .finally(() => {
           if (active) setLoadingData(false);
@@ -110,6 +127,10 @@ export function CheckoutSections() {
     (total, entry) => total + entry.product.sellingPrice * entry.quantity,
     0
   );
+  const selectedShippingMethod = shippingMethods.find(
+    (method) => method.id === selectedShippingMethodId
+  );
+  const total = subtotal + (selectedShippingMethod?.fee ?? 0);
 
   function updateAddressField(field: keyof AddressRequest, value: string | boolean) {
     setAddressForm((current) => ({
@@ -217,7 +238,7 @@ export function CheckoutSections() {
       await orderRepository.createOnlineOrder({
         customerId: session.userId,
         shippingAddressId: selectedAddressId,
-        shippingMethodId: "a0000000-0000-0000-0000-000000000001",
+        shippingMethodId: selectedShippingMethodId,
         warehouseId: "40000000-0000-0000-0000-000000000001",
         note: "Giao trong giờ hành chính",
         items: entries.map(({ product, quantity }) => ({
@@ -383,12 +404,46 @@ export function CheckoutSections() {
           </div>
           <div className="rounded-xl border border-[var(--line)] bg-white p-5">
             <h2 className="mb-4 text-lg font-bold">2. Phương thức vận chuyển</h2>
-            <div className="rounded-lg border border-[var(--green)] bg-[#effaf2] p-4">
-              ◉ Giao Siêu Tốc 2 Giờ ⚡
-              <small className="mt-2 block text-[var(--muted)]">
-                Dành cho rau lá, giao trong thùng cách nhiệt lạnh
-              </small>
-            </div>
+            {loadingData ? (
+              <p className="rounded-lg bg-[#f1f8ee] p-4 text-sm text-[var(--muted)]">
+                Đang tải phương thức vận chuyển...
+              </p>
+            ) : shippingMethods.length ? (
+              <div className="space-y-3">
+                {shippingMethods.map((method) => (
+                  <label
+                    key={method.id}
+                    className={`flex cursor-pointer gap-3 rounded-lg border p-4 ${
+                      selectedShippingMethodId === method.id
+                        ? "border-[var(--green)] bg-[#effaf2]"
+                        : "border-[var(--line)]"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="shippingMethod"
+                      value={method.id}
+                      checked={selectedShippingMethodId === method.id}
+                      onChange={() => setSelectedShippingMethodId(method.id)}
+                    />
+                    <span className="flex-1">
+                      <b>{method.name}</b>
+                      <small className="mt-1 block text-[var(--muted)]">
+                        {method.description || `Dự kiến giao trong ${method.estimatedDays} ngày`}
+                      </small>
+                      <small className="mt-1 block text-[var(--muted)]">
+                        Thời gian dự kiến: {method.estimatedDays} ngày
+                      </small>
+                    </span>
+                    <b className="text-sm text-[var(--green)]">{formatCurrency(method.fee)}</b>
+                  </label>
+                ))}
+              </div>
+            ) : (
+              <p className="rounded-lg bg-[#fff7ed] p-4 text-sm text-[#9a4d16]">
+                Hiện chưa có phương thức vận chuyển khả dụng. Vui lòng thử lại sau.
+              </p>
+            )}
           </div>
           <div className="rounded-xl border border-[var(--line)] bg-white p-5">
             <h2 className="mb-4 text-lg font-bold">3. Phương thức thanh toán an toàn</h2>
@@ -433,13 +488,17 @@ export function CheckoutSections() {
             <span>Tạm tính</span>
             <b>{formatCurrency(subtotal)}</b>
           </div>
+          <div className="my-4 flex justify-between text-xs">
+            <span>Phí vận chuyển</span>
+            <b>{formatCurrency(selectedShippingMethod?.fee ?? 0)}</b>
+          </div>
           <div className="my-4 flex justify-between">
             <b>Tổng cộng</b>
-            <b className="text-2xl text-[var(--green)]">{formatCurrency(subtotal)}</b>
+            <b className="text-2xl text-[var(--green)]">{formatCurrency(total)}</b>
           </div>
           {error && <p className="mb-3 rounded bg-red-100 p-3 text-xs text-red-700">{error}</p>}
           <button
-            disabled={loading || loadingData || !entries.length || !selectedAddressId}
+            disabled={loading || loadingData || !entries.length || !selectedAddressId || !selectedShippingMethodId}
             onClick={submit}
             className="w-full rounded-lg bg-[var(--green)] px-4 py-3 font-bold text-white disabled:opacity-50"
           >

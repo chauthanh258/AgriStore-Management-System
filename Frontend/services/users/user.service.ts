@@ -3,10 +3,21 @@ import type {
   CreateStaffAccountRequest,
   PaginatedResponse,
   StaffAccountCreatedResponse,
+  UpdateOwnProfileRequest,
   UpdateUserRequest,
   UserListQuery,
   UserResponse
 } from "../../types/api";
+
+export async function getMyProfile() {
+  const response = await apiClient.get<UserResponse>("/api/users/me");
+  return response.data;
+}
+
+export async function updateMyProfile(request: UpdateOwnProfileRequest) {
+  const response = await apiClient.put<UserResponse>("/api/users/me", request);
+  return response.data;
+}
 
 export async function createStaffAccount(request: CreateStaffAccountRequest) {
   const response = await apiClient.post<StaffAccountCreatedResponse>("/api/users/staff", request);

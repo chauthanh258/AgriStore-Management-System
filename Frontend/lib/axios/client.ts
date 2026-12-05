@@ -43,6 +43,22 @@ apiClient.interceptors.response.use(
       const refresh = await apiClient.post<{ accessToken: string }>(`/api/auth/${portal}/refresh`);
       if (typeof window !== "undefined") {
         window.localStorage.setItem(getAccessTokenKey(portal), refresh.data.accessToken);
+
+        // Update session in localStorage and notify AuthProvider
+        const sessionKey = `agristore_${portal}_auth_session`;
+        const storedSession = window.localStorage.getItem(sessionKey);
+        if (storedSession) {
+          try {
+            const session = JSON.parse(storedSession);
+            session.accessToken = refresh.data.accessToken;
+            window.localStorage.setItem(sessionKey, JSON.stringify(session));
+
+            // Dispatch event to notify AuthProvider of token refresh
+            window.dispatchEvent(new CustomEvent("auth:token-refreshed", { detail: session }));
+          } catch {
+            // Ignore parse errors
+          }
+        }
       }
       return apiClient(config);
     } catch (refreshError) {

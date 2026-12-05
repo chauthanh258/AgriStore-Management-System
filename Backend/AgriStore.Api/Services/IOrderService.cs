@@ -8,6 +8,13 @@ public interface IOrderService
         OrderListQuery query,
         CancellationToken cancellationToken);
 
+    Task<OrderListResponse> GetCustomerOrdersAsync(
+        Guid userId,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken,
+        Guid? orderId = null);
+
     Task<OrderResponse?> GetByIdAsync(
         Guid id,
         CancellationToken cancellationToken);

@@ -2,11 +2,15 @@ using System.Data;
 using AgriStore.Api.Data;
 using AgriStore.Api.Domain.Entities;
 using AgriStore.Api.DTOs.Deliveries;
+using AgriStore.Api.Realtime;
 using Microsoft.EntityFrameworkCore;
 
 namespace AgriStore.Api.Services;
 
-public sealed class DeliveryService(ApplicationDbContext dbContext) : IDeliveryService
+public sealed class DeliveryService(
+    ApplicationDbContext dbContext,
+    INotificationService notificationService,
+    RealtimeEventQueue realtimeEventQueue) : IDeliveryService
 {
     public async Task<DeliveryResponse?> GetByOrderIdAsync(
         Guid orderId,
@@ -91,6 +95,7 @@ public sealed class DeliveryService(ApplicationDbContext dbContext) : IDeliveryS
 
         var order = await dbContext.Orders
             .SingleAsync(item => item.Id == orderId, cancellationToken);
+        var previousOrderStatus = order.Status;
         var nextStatus = NormalizeStatus(request.Status.Trim());
 
         var canChange = (delivery.Status, nextStatus) switch
@@ -156,8 +161,44 @@ public sealed class DeliveryService(ApplicationDbContext dbContext) : IDeliveryS
         delivery.Status = nextStatus;
         delivery.Notes = CleanText(request.Notes) ?? delivery.Notes;
 
+        if (!string.Equals(previousOrderStatus, order.Status, StringComparison.Ordinal))
+        {
+            var customerUserId = order.CustomerId.HasValue
+                ? await dbContext.Customers
+                    .AsNoTracking()
+                    .Where(customer => customer.Id == order.CustomerId.Value)
+                    .Select(customer => customer.UserId)
+                    .SingleOrDefaultAsync(cancellationToken)
+                : null;
+            if (customerUserId.HasValue)
+            {
+                var statusEvent = new OrderStatusRealtimeEvent(
+                    order.Id,
+                    order.Code,
+                    order.Status,
+                    DateTimeOffset.UtcNow);
+                var notification = await notificationService.CreateForUserAsync(
+                    customerUserId.Value,
+                    $"Cập nhật đơn hàng {order.Code}",
+                    $"Đơn hàng của bạn chuyển sang trạng thái {order.Status}.",
+                    "order_status",
+                    cancellationToken,
+                    actionUrl: $"/tai-khoan?orderId={order.Id:D}#don-hang");
+                if (notification is not null)
+                {
+                    realtimeEventQueue.AddToUser(
+                        customerUserId.Value,
+                        "NotificationReceived",
+                        notification);
+                }
+
+                realtimeEventQueue.AddToUser(customerUserId.Value, "OrderStatusChanged", statusEvent);
+            }
+        }
+
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        await realtimeEventQueue.DispatchAsync(cancellationToken);
 
         return Map(delivery);
     }

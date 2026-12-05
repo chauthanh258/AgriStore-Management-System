@@ -3,13 +3,17 @@ using AgriStore.Api.Data;
 using AgriStore.Api.Domain.Entities;
 using AgriStore.Api.DTOs.Inventories;
 using AgriStore.Api.DTOs.Orders;
+using AgriStore.Api.Realtime;
 using Microsoft.EntityFrameworkCore;
 
 namespace AgriStore.Api.Services;
 
 public sealed class OrderService(
     ApplicationDbContext dbContext,
-    IStockTransactionService stockTransactionService) : IOrderService
+    IStockTransactionService stockTransactionService,
+    INotificationService notificationService,
+    RealtimeEventQueue realtimeEventQueue,
+    LowStockNotificationPublisher lowStockNotificationPublisher) : IOrderService
 {
     private const int MaxPageSize = 100;
 
@@ -52,60 +56,44 @@ public sealed class OrderService(
             ordersQuery = ordersQuery.Where(order => order.OrderDate < toDate);
         }
 
-        var totalCount = await ordersQuery.CountAsync(cancellationToken);
-
-        var skip = ((long)page - 1) * pageSize;
-        var orders = skip > int.MaxValue
-            ? new List<Order>()
-            : await ordersQuery
-                .OrderByDescending(order => order.OrderDate)
-                .ThenByDescending(order => order.Id)
-                .Skip((int)skip)
-                .Take(pageSize)
-                .ToListAsync(cancellationToken);
-
-        var orderIds = orders.Select(order => order.Id).ToArray();
-        var details = await (
-            from detail in dbContext.OrderDetails.AsNoTracking()
-            join product in dbContext.Products.AsNoTracking()
-                on detail.ProductId equals product.Id
-            where orderIds.Contains(detail.OrderId)
-            orderby detail.OrderId, detail.Id
-            select new
-            {
-                detail.OrderId,
-                Response = new OrderDetailResponse(
-                    detail.Id,
-                    product.Id,
-                    product.Code,
-                    product.Name,
-                    detail.Quantity,
-                    detail.UnitPrice,
-                    detail.Discount,
-                    detail.TotalPrice)
-            })
-            .ToListAsync(cancellationToken);
-        var detailsByOrder = details
-            .GroupBy(item => item.OrderId)
-            .ToDictionary(
-                group => group.Key,
-                group => (IReadOnlyCollection<OrderDetailResponse>)group
-                    .Select(item => item.Response)
-                    .ToArray());
-        var responses = orders
-            .Select(order => MapOrder(
-                order,
-                detailsByOrder.GetValueOrDefault(order.Id) ?? Array.Empty<OrderDetailResponse>()))
-            .ToArray();
-
-        var totalPages = (int)Math.Ceiling(totalCount / (double)pageSize);
-
-        return new OrderListResponse(
-            responses,
+        return await BuildOrderListResponseAsync(
+            ordersQuery,
             page,
             pageSize,
-            totalCount,
-            totalPages);
+            cancellationToken);
+    }
+
+    public async Task<OrderListResponse> GetCustomerOrdersAsync(
+        Guid userId,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken,
+        Guid? orderId = null)
+    {
+        page = Math.Max(page, 1);
+        pageSize = Math.Clamp(pageSize, 1, MaxPageSize);
+
+        var customerId = await dbContext.Customers
+            .AsNoTracking()
+            .Where(customer => customer.UserId == userId)
+            .Select(customer => (Guid?)customer.Id)
+            .SingleOrDefaultAsync(cancellationToken);
+
+        var ordersQuery = dbContext.Orders
+            .AsNoTracking()
+            .Where(order =>
+                order.UserId == userId ||
+                (customerId.HasValue && order.CustomerId == customerId.Value));
+        if (orderId.HasValue)
+        {
+            ordersQuery = ordersQuery.Where(order => order.Id == orderId.Value);
+        }
+
+        return await BuildOrderListResponseAsync(
+            ordersQuery,
+            page,
+            pageSize,
+            cancellationToken);
     }
 
     public async Task<OrderResponse?> GetByIdAsync(
@@ -262,11 +250,14 @@ public sealed class OrderService(
         if (order.CouponId.HasValue)
         {
             var appliedCouponId = order.CouponId.Value;
-            await dbContext.Coupons
-                .Where(coupon => coupon.Id == appliedCouponId && coupon.UsedCount > 0)
-                .ExecuteUpdateAsync(
-                    setters => setters.SetProperty(coupon => coupon.UsedCount, coupon => coupon.UsedCount - 1),
+            var appliedCoupon = await dbContext.Coupons
+                .SingleOrDefaultAsync(
+                    coupon => coupon.Id == appliedCouponId && coupon.UsedCount > 0,
                     cancellationToken);
+            if (appliedCoupon is not null)
+            {
+                appliedCoupon.UsedCount--;
+            }
         }
 
         dbContext.OrderDetails.RemoveRange(oldDetails);
@@ -283,6 +274,7 @@ public sealed class OrderService(
 
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        await realtimeEventQueue.DispatchAsync(cancellationToken);
 
         return await MapOrderAsync(order, cancellationToken);
     }
@@ -385,8 +377,41 @@ public sealed class OrderService(
         }
 
         order.Status = nextStatus;
+        var customerUserId = order.CustomerId.HasValue
+            ? await dbContext.Customers
+                .AsNoTracking()
+                .Where(customer => customer.Id == order.CustomerId.Value)
+                .Select(customer => customer.UserId)
+                .SingleOrDefaultAsync(cancellationToken)
+            : null;
+        if (customerUserId.HasValue)
+        {
+            var statusEvent = new OrderStatusRealtimeEvent(
+                order.Id,
+                order.Code,
+                order.Status,
+                DateTimeOffset.UtcNow);
+            var notification = await notificationService.CreateForUserAsync(
+                customerUserId.Value,
+                $"Cập nhật đơn hàng {order.Code}",
+                $"Đơn hàng của bạn chuyển sang trạng thái {order.Status}.",
+                "order_status",
+                cancellationToken,
+                actionUrl: $"/tai-khoan?orderId={order.Id:D}#don-hang");
+            if (notification is not null)
+            {
+                realtimeEventQueue.AddToUser(
+                    customerUserId.Value,
+                    "NotificationReceived",
+                    notification);
+            }
+
+            realtimeEventQueue.AddToUser(customerUserId.Value, "OrderStatusChanged", statusEvent);
+        }
+
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        await realtimeEventQueue.DispatchAsync(cancellationToken);
 
         return await MapOrderAsync(order, cancellationToken);
     }
@@ -431,7 +456,6 @@ public sealed class OrderService(
 
         var code = request.Code.Trim();
         var coupon = await dbContext.Coupons
-            .AsNoTracking()
             .SingleOrDefaultAsync(
                 item => item.Code.ToUpper() == code.ToUpper(),
                 cancellationToken);
@@ -468,39 +492,17 @@ public sealed class OrderService(
 
         discountAmount = Math.Clamp(discountAmount, 0m, order.SubTotal);
 
-        var couponUsageUpdated = await dbContext.Coupons
-            .Where(item => item.Id == coupon.Id &&
-                           (!item.UsageLimit.HasValue || item.UsedCount < item.UsageLimit.Value))
-            .ExecuteUpdateAsync(
-                setters => setters.SetProperty(item => item.UsedCount, item => item.UsedCount + 1),
-                cancellationToken);
-
-        if (couponUsageUpdated == 0)
+        if (coupon.UsageLimit.HasValue && coupon.UsedCount >= coupon.UsageLimit.Value)
         {
             throw new ArgumentException("Mã giảm giá đã hết lượt sử dụng.");
         }
 
-        var orderUpdated = await dbContext.Orders
-            .Where(item => item.Id == id &&
-                           (item.Status == "Pending" || item.Status == "Confirmed") &&
-                           item.CouponId == null)
-            .ExecuteUpdateAsync(
-                setters => setters
-                    .SetProperty(item => item.CouponId, coupon.Id)
-                    .SetProperty(item => item.DiscountAmount, discountAmount)
-                    .SetProperty(item => item.TotalAmount, order.SubTotal - discountAmount + order.ShippingFee),
-                cancellationToken);
-
-        if (orderUpdated == 0)
-        {
-            throw new InvalidOperationException(
-                "Đơn hàng đã thay đổi hoặc đã áp dụng mã giảm giá.");
-        }
-
+        coupon.UsedCount++;
         order.CouponId = coupon.Id;
         order.DiscountAmount = discountAmount;
         order.TotalAmount = order.SubTotal - discountAmount + order.ShippingFee;
 
+        await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
         return await MapOrderAsync(order, cancellationToken);
@@ -592,7 +594,27 @@ public sealed class OrderService(
                 cancellationToken);
         }
 
+        var orderNotifications = await notificationService.CreateForOperationsAsync(
+            $"Đơn hàng mới {order.Code}",
+            $"Có đơn hàng mới {order.Code} cần xử lý.",
+            "new_order",
+            cancellationToken,
+            actionUrl: $"/admin/orders?orderId={order.Id:D}");
+        foreach (var notification in orderNotifications)
+        {
+            realtimeEventQueue.AddToUser(notification.UserId, "NotificationReceived", notification);
+        }
+
+        realtimeEventQueue.AddToOperations(
+            "NewOrder",
+            new NewOrderRealtimeEvent(
+                order.Id,
+                order.Code,
+                order.Status,
+                new DateTimeOffset(order.OrderDate, TimeSpan.Zero)));
+
         await transaction.CommitAsync(cancellationToken);
+        await realtimeEventQueue.DispatchAsync(cancellationToken);
 
         return await MapOrderAsync(order, cancellationToken);
     }
@@ -670,7 +692,17 @@ public sealed class OrderService(
             .ToListAsync(cancellationToken);
         var inventoryByKey = inventories.ToDictionary(
             item => (item.WarehouseId, item.ProductId));
+        var productThresholds = await dbContext.Products
+            .AsNoTracking()
+            .Where(item => productIds.Contains(item.Id))
+            .Select(item => new { item.Id, item.Code, item.Name, item.MinStockAlert })
+            .ToDictionaryAsync(item => item.Id, cancellationToken);
+        var warehouseNames = await dbContext.Warehouses
+            .AsNoTracking()
+            .Where(item => warehouseIds.Contains(item.Id))
+            .ToDictionaryAsync(item => item.Id, item => item.Name, cancellationToken);
         var updatedReservations = new List<(Inventory Inventory, decimal ReservedQuantity)>();
+        var lowStockAlerts = new List<LowStockRealtimeEvent>();
 
         foreach (var (key, change) in changes)
         {
@@ -699,12 +731,29 @@ public sealed class OrderService(
             }
 
             updatedReservations.Add((inventory, reservedQuantity));
+            var availableBefore = inventory.Quantity - inventory.ReservedQuantity;
+            var availableAfter = inventory.Quantity - reservedQuantity;
+            var product = productThresholds[key.ProductId];
+            if (availableBefore > product.MinStockAlert &&
+                availableAfter <= product.MinStockAlert)
+            {
+                lowStockAlerts.Add(new LowStockRealtimeEvent(
+                    product.Id,
+                    product.Code,
+                    product.Name,
+                    key.WarehouseId,
+                    warehouseNames[key.WarehouseId],
+                    availableAfter,
+                    product.MinStockAlert));
+            }
         }
 
         foreach (var (inventory, reservedQuantity) in updatedReservations)
         {
             inventory.ReservedQuantity = reservedQuantity;
         }
+
+        await lowStockNotificationPublisher.EnqueueAsync(lowStockAlerts, cancellationToken);
     }
 
     private async Task<List<OrderDetail>> BuildOrderDetailsAsync(
@@ -842,6 +891,65 @@ public sealed class OrderService(
             .ToListAsync(cancellationToken);
 
         return MapOrder(order, details);
+    }
+
+    private async Task<OrderListResponse> BuildOrderListResponseAsync(
+        IQueryable<Order> ordersQuery,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
+        var totalCount = await ordersQuery.CountAsync(cancellationToken);
+        var skip = ((long)page - 1) * pageSize;
+        var orders = skip > int.MaxValue
+            ? new List<Order>()
+            : await ordersQuery
+                .OrderByDescending(order => order.OrderDate)
+                .ThenByDescending(order => order.Id)
+                .Skip((int)skip)
+                .Take(pageSize)
+                .ToListAsync(cancellationToken);
+
+        var orderIds = orders.Select(order => order.Id).ToArray();
+        var details = await (
+            from detail in dbContext.OrderDetails.AsNoTracking()
+            join product in dbContext.Products.AsNoTracking()
+                on detail.ProductId equals product.Id
+            where orderIds.Contains(detail.OrderId)
+            orderby detail.OrderId, detail.Id
+            select new
+            {
+                detail.OrderId,
+                Response = new OrderDetailResponse(
+                    detail.Id,
+                    product.Id,
+                    product.Code,
+                    product.Name,
+                    detail.Quantity,
+                    detail.UnitPrice,
+                    detail.Discount,
+                    detail.TotalPrice)
+            })
+            .ToListAsync(cancellationToken);
+        var detailsByOrder = details
+            .GroupBy(item => item.OrderId)
+            .ToDictionary(
+                group => group.Key,
+                group => (IReadOnlyCollection<OrderDetailResponse>)group
+                    .Select(item => item.Response)
+                    .ToArray());
+        var responses = orders
+            .Select(order => MapOrder(
+                order,
+                detailsByOrder.GetValueOrDefault(order.Id) ?? Array.Empty<OrderDetailResponse>()))
+            .ToArray();
+
+        return new OrderListResponse(
+            responses,
+            page,
+            pageSize,
+            totalCount,
+            (int)Math.Ceiling(totalCount / (double)pageSize));
     }
 
     private static OrderResponse MapOrder(

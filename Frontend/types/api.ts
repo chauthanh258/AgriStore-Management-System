@@ -171,6 +171,52 @@ export interface Customer {
   addresses: Address[];
 }
 
+export interface UpdateAccountProfileRequest {
+  fullName: string;
+  phone: string;
+  gender?: string | null;
+  dateOfBirth?: string | null;
+  notes?: string | null;
+}
+
+export interface AccountOrderDetail {
+  id: string;
+  productId: string;
+  productCode: string;
+  productName: string;
+  quantity: number;
+  unitPrice: number;
+  discount: number;
+  totalPrice: number;
+}
+
+export interface AccountOrder {
+  id: string;
+  code: string;
+  warehouseId: string | null;
+  customerId: string | null;
+  userId: string | null;
+  orderDate: string;
+  status: string;
+  shippingAddressId: string | null;
+  shippingMethodId: string | null;
+  subTotal: number;
+  discountAmount: number;
+  shippingFee: number;
+  totalAmount: number;
+  note: string | null;
+  couponId: string | null;
+  details: AccountOrderDetail[];
+}
+
+export interface AccountOrderListResponse {
+  items: AccountOrder[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
+  totalPages: number;
+}
+
 export interface OrderDetail {
   productId: string;
   productCode: string;
@@ -498,6 +544,13 @@ export interface UpdateUserRequest {
   phoneNumber?: string;
   avatar?: string;
   roles?: string[];
+}
+
+export interface UpdateOwnProfileRequest {
+  fullName: string;
+  email: string;
+  phoneNumber?: string | null;
+  avatar?: string | null;
 }
 
 export interface ChangePasswordRequest {
