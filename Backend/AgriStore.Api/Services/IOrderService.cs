@@ -12,7 +12,8 @@ public interface IOrderService
         Guid userId,
         int page,
         int pageSize,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        Guid? orderId = null);
 
     Task<OrderResponse?> GetByIdAsync(
         Guid id,

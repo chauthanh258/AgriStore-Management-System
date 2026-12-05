@@ -9,6 +9,9 @@ export const ADMIN_NAV_PERMISSION_BY_SLUG: Record<string, readonly string[]> = {
   reviews: ["catalog.manage"],
   vouchers: ["catalog.manage"],
   reports: ["reports.view"],
+  "shipping-methods": ["operations.manage"],
+  notifications: ["operations.manage"],
+  "audit-logs": ["reports.view"],
   staff: ["users.read"]
 };
 
@@ -17,6 +20,12 @@ const exemptAdminPaths = new Set([
   "/admin/doi-mat-khau",
   "/admin/thong-tin-ca-nhan"
 ]);
+
+export function isAdminOnlyRoute(pathname: string): boolean {
+  const normalizedPath = pathname.replace(/\/+$/, "") || "/";
+  return normalizedPath === "/admin/audit-logs" ||
+    normalizedPath.startsWith("/admin/audit-logs/");
+}
 
 export function getAdminRoutePermissions(pathname: string): readonly string[] | null {
   const normalizedPath = pathname.replace(/\/+$/, "") || "/";

@@ -1,6 +1,10 @@
 Danh sách 26 bảng chính
-một số bảng (ví dụ `ShippingMethods`, `Coupons`,
-`Notifications`, `AuditLogs`) hiện chưa có controller API tương ứng.
+`Coupons` hiện chưa có controller API tương ứng.
+
+`ShippingMethods`, `Notifications` và `AuditLogs` đã có API tương ứng.
+`AuditLogs` chỉ hỗ trợ tra cứu; Notification được giới hạn theo chủ sở hữu
+ngoại trừ các API quản trị. Các thông báo và sự kiện đơn hàng/tồn kho được
+đẩy realtime qua SignalR tại `/hubs/live-events`.
 
 Chi tiết các bảng quan trọng (cột chính)
 1. Roles
@@ -192,7 +196,7 @@ Chi tiết các bảng quan trọng (cột chính)
 25. Notifications
 
     Id, UserId (FK)
-    Title, Content, Type
+    Title, Content, Type, ActionUrl (đường dẫn nội bộ tùy chọn)
     IsRead, CreatedAt
     Xóa User sẽ xóa notification.
 

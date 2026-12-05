@@ -67,6 +67,7 @@ public sealed class AccountController(
     public async Task<ActionResult<OrderListResponse>> GetOrders(
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 10,
+        [FromQuery] Guid? orderId = null,
         CancellationToken cancellationToken = default)
     {
         var userId = GetCurrentUserId();
@@ -76,7 +77,8 @@ public sealed class AccountController(
             userId.Value,
             page,
             pageSize,
-            cancellationToken));
+            cancellationToken,
+            orderId));
     }
 
     [HttpGet("addresses")]

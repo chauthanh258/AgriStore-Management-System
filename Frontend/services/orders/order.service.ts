@@ -10,7 +10,7 @@ export async function createOnlineOrder(request: CreateOnlineOrderRequest) {
   return response.data;
 }
 
-export async function getAccountOrders(params: { page?: number; pageSize?: number } = {}) {
+export async function getAccountOrders(params: { page?: number; pageSize?: number; orderId?: string } = {}) {
   const response = await apiClient.get<AccountOrderListResponse>("/api/account/orders", { params });
   return response.data;
 }

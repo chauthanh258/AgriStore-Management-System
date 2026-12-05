@@ -2,11 +2,15 @@ using System.Data;
 using AgriStore.Api.Data;
 using AgriStore.Api.Domain.Entities;
 using AgriStore.Api.DTOs.Inventories;
+using AgriStore.Api.Realtime;
 using Microsoft.EntityFrameworkCore;
 
 namespace AgriStore.Api.Services;
 
-public sealed class StockTransactionService(ApplicationDbContext dbContext) : IStockTransactionService
+public sealed class StockTransactionService(
+    ApplicationDbContext dbContext,
+    LowStockNotificationPublisher lowStockNotificationPublisher,
+    RealtimeEventQueue realtimeEventQueue) : IStockTransactionService
 {
     private const int MaxPageSize = 100;
 
@@ -59,9 +63,20 @@ public sealed class StockTransactionService(ApplicationDbContext dbContext) : IS
         var inventories = await dbContext.Inventories
             .Where(item => item.WarehouseId == request.WarehouseId && productIds.Contains(item.ProductId))
             .ToListAsync(cancellationToken);
+        var products = await dbContext.Products
+            .AsNoTracking()
+            .Where(item => productIds.Contains(item.Id))
+            .Select(item => new { item.Id, item.Code, item.Name, item.MinStockAlert })
+            .ToDictionaryAsync(item => item.Id, cancellationToken);
+        var warehouseName = await dbContext.Warehouses
+            .AsNoTracking()
+            .Where(item => item.Id == request.WarehouseId)
+            .Select(item => item.Name)
+            .SingleAsync(cancellationToken);
         var inventoryByProduct = inventories.ToDictionary(item => item.ProductId);
         var batchId = Guid.NewGuid();
         var stockTransactions = new List<StockTransaction>(request.Lines.Count);
+        var lowStockAlerts = new List<LowStockRealtimeEvent>();
 
         foreach (var line in request.Lines)
         {
@@ -82,6 +97,21 @@ public sealed class StockTransactionService(ApplicationDbContext dbContext) : IS
             var quantityBefore = inventory.Quantity;
             var delta = GetDelta(transactionType, line, quantityBefore);
             var quantityAfter = quantityBefore + delta;
+            var availableBefore = quantityBefore - inventory.ReservedQuantity;
+            var availableAfter = quantityAfter - inventory.ReservedQuantity;
+            var product = products[line.ProductId];
+            if (availableBefore > product.MinStockAlert &&
+                availableAfter <= product.MinStockAlert)
+            {
+                lowStockAlerts.Add(new LowStockRealtimeEvent(
+                    product.Id,
+                    product.Code,
+                    product.Name,
+                    request.WarehouseId,
+                    warehouseName,
+                    availableAfter,
+                    product.MinStockAlert));
+            }
 
             if (quantityAfter < inventory.ReservedQuantity)
             {
@@ -113,10 +143,12 @@ public sealed class StockTransactionService(ApplicationDbContext dbContext) : IS
         }
 
         dbContext.StockTransactions.AddRange(stockTransactions);
+        await lowStockNotificationPublisher.EnqueueAsync(lowStockAlerts, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
         if (transaction is not null)
         {
             await transaction.CommitAsync(cancellationToken);
+            await realtimeEventQueue.DispatchAsync(cancellationToken);
         }
 
         var response = await GetByIdAsync(batchId, cancellationToken);
@@ -191,6 +223,11 @@ public sealed class StockTransactionService(ApplicationDbContext dbContext) : IS
                 item.WarehouseId == request.SourceWarehouseId &&
                 productIds.Contains(item.ProductId))
             .ToDictionaryAsync(item => item.ProductId, cancellationToken);
+        var productDetails = await dbContext.Products
+            .AsNoTracking()
+            .Where(item => productIds.Contains(item.Id))
+            .Select(item => new { item.Id, item.Code, item.Name, item.MinStockAlert })
+            .ToDictionaryAsync(item => item.Id, cancellationToken);
         var destinationInventories = await dbContext.Inventories
             .Where(item =>
                 item.WarehouseId == request.DestinationWarehouseId &&
@@ -215,12 +252,29 @@ public sealed class StockTransactionService(ApplicationDbContext dbContext) : IS
         var notes = Normalize(request.Notes);
         var outboundTransactions = new List<StockTransaction>(request.Lines.Count);
         var inboundTransactions = new List<StockTransaction>(request.Lines.Count);
+        var lowStockAlerts = new List<LowStockRealtimeEvent>();
 
         foreach (var line in request.Lines)
         {
             var sourceInventory = sourceInventories[line.ProductId];
             var sourceBefore = sourceInventory.Quantity;
             var sourceAfter = sourceBefore - line.Quantity;
+            var sourceAvailableBefore = sourceBefore - sourceInventory.ReservedQuantity;
+            var sourceAvailableAfter = sourceAfter - sourceInventory.ReservedQuantity;
+            var product = productDetails[line.ProductId];
+            if (sourceAvailableBefore > product.MinStockAlert &&
+                sourceAvailableAfter <= product.MinStockAlert)
+            {
+                lowStockAlerts.Add(new LowStockRealtimeEvent(
+                    product.Id,
+                    product.Code,
+                    product.Name,
+                    request.SourceWarehouseId,
+                    warehouses[request.SourceWarehouseId].Name,
+                    sourceAvailableAfter,
+                    product.MinStockAlert));
+            }
+
             sourceInventory.Quantity = sourceAfter;
 
             if (!destinationInventories.TryGetValue(line.ProductId, out var destinationInventory))
@@ -277,6 +331,7 @@ public sealed class StockTransactionService(ApplicationDbContext dbContext) : IS
 
         dbContext.StockTransactions.AddRange(outboundTransactions);
         dbContext.StockTransactions.AddRange(inboundTransactions);
+        await lowStockNotificationPublisher.EnqueueAsync(lowStockAlerts, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
 
         var outbound = await GetByIdAsync(outboundBatchId, cancellationToken);
@@ -284,6 +339,7 @@ public sealed class StockTransactionService(ApplicationDbContext dbContext) : IS
         if (transaction is not null)
         {
             await transaction.CommitAsync(cancellationToken);
+            await realtimeEventQueue.DispatchAsync(cancellationToken);
         }
 
         return StockTransactionServiceResult<StockTransferResponse>.Success(

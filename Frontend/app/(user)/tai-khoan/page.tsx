@@ -15,6 +15,7 @@ import {
 } from "../../../services/customers/customer.service";
 import { getAccountOrders } from "../../../services/orders/order.service";
 import { useAuth } from "../../../providers/auth-provider";
+import { useRealtimeEvents } from "../../../providers/realtime-provider";
 import { formatCurrency } from "../../../lib/formatters";
 import type {
   AccountOrderListResponse,
@@ -147,16 +148,34 @@ export default function AccountPage() {
   const [ordersError, setOrdersError] = useState("");
   const [ordersLoadedKey, setOrdersLoadedKey] = useState<string | null>(null);
   const [orderPage, setOrderPage] = useState(1);
+  const [deepLinkOrderId, setDeepLinkOrderId] = useState<string | null>(null);
 
   const [logoutError, setLogoutError] = useState("");
   const profileLoading = Boolean(userId && profileLoadedUserId !== userId);
   const addressesLoading = Boolean(userId && addressesLoadedUserId !== userId);
-  const ordersLoading = Boolean(userId && ordersLoadedKey !== `${userId}:${orderPage}`);
+  const ordersQueryKey = `${userId}:${orderPage}:${deepLinkOrderId ?? ""}`;
+  const ordersLoading = Boolean(userId && ordersLoadedKey !== ordersQueryKey);
+
+  useRealtimeEvents("OrderStatusChanged", (event: { orderId: string; status: string }) => {
+    setOrders((current) => current
+      ? {
+          ...current,
+          items: current.items.map((order) => order.id === event.orderId
+            ? { ...order, status: event.status }
+            : order)
+        }
+      : current);
+  });
 
   useEffect(() => {
     const syncSection = () => {
       const nextSection = sectionFromHash(window.location.hash);
       if (nextSection) setSection(nextSection);
+      const requestedOrderId = new URLSearchParams(window.location.search).get("orderId");
+      if (requestedOrderId) {
+        setDeepLinkOrderId(requestedOrderId);
+        setSection("orders");
+      }
     };
     syncSection();
     window.addEventListener("hashchange", syncSection);
@@ -207,7 +226,11 @@ export default function AccountPage() {
     }
 
     let active = true;
-    void getAccountOrders({ page: orderPage, pageSize: 10 })
+    void getAccountOrders({
+      page: deepLinkOrderId ? 1 : orderPage,
+      pageSize: 10,
+      orderId: deepLinkOrderId ?? undefined
+    })
       .then((result) => {
         if (!active) return;
         setOrders(result);
@@ -217,13 +240,19 @@ export default function AccountPage() {
         if (active) setOrdersError(messageFromError(error));
       })
       .finally(() => {
-        if (active) setOrdersLoadedKey(`${userId}:${orderPage}`);
+        if (active) setOrdersLoadedKey(ordersQueryKey);
       });
 
     return () => {
       active = false;
     };
-  }, [authLoading, orderPage, userId]);
+  }, [authLoading, deepLinkOrderId, orderPage, ordersQueryKey, userId]);
+
+  function clearOrderDeepLink() {
+    setDeepLinkOrderId(null);
+    setOrderPage(1);
+    window.history.replaceState(null, "", "/tai-khoan#don-hang");
+  }
 
   function navigateTo(nextSection: AccountSection) {
     const item = navigationItems.find((navigationItem) => navigationItem.id === nextSection);
@@ -679,11 +708,22 @@ export default function AccountPage() {
 
             {section === "orders" && (
               <div id="don-hang">
-                <div className="mb-6">
-                  <h2 className="text-lg font-bold text-[var(--deep)]">Lịch sử đơn hàng</h2>
-                  <p className="mt-1 text-sm text-[var(--muted)]">
-                    Danh sách đơn hàng đã đặt bằng tài khoản của bạn.
-                  </p>
+                <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg font-bold text-[var(--deep)]">Lịch sử đơn hàng</h2>
+                    <p className="mt-1 text-sm text-[var(--muted)]">
+                      Danh sách đơn hàng đã đặt bằng tài khoản của bạn.
+                    </p>
+                  </div>
+                  {deepLinkOrderId && (
+                    <button
+                      type="button"
+                      onClick={clearOrderDeepLink}
+                      className="rounded-lg border border-[var(--line)] px-3 py-2 text-xs font-semibold text-[var(--green)]"
+                    >
+                      Xem tất cả đơn hàng
+                    </button>
+                  )}
                 </div>
                 {ordersError && (
                   <p role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">

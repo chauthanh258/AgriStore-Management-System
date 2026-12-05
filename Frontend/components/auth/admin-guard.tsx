@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 import { useAuth } from "../../providers/auth-provider";
 import { AdminShell } from "../admin/admin-shell";
-import { getAdminRoutePermissions } from "../../lib/admin-permissions";
+import { getAdminRoutePermissions, isAdminOnlyRoute } from "../../lib/admin-permissions";
 
 export function AdminGuard({ children }: { children: React.ReactNode }) {
   const {
@@ -20,9 +20,13 @@ export function AdminGuard({ children }: { children: React.ReactNode }) {
   const isLoginPage = pathname === "/admin/login";
   const isPasswordChangePage = pathname === "/admin/doi-mat-khau";
   const isDashboardPage = pathname === "/admin/dashboard";
+  const isAdminOnlyPage = isAdminOnlyRoute(pathname);
   const requiredPermissions = getAdminRoutePermissions(pathname);
   const hasRoutePermission = requiredPermissions === null ||
-    (requiredPermissions?.some(hasPermission) ?? false);
+    (
+      (requiredPermissions?.some(hasPermission) ?? false) &&
+      (!isAdminOnlyPage || hasRole("Admin"))
+    );
 
   useEffect(() => {
     if (!loading && !session && !isLoginPage) {
@@ -57,6 +61,7 @@ export function AdminGuard({ children }: { children: React.ReactNode }) {
     hasRoutePermission,
     isDashboardPage,
     isLoginPage,
+    isAdminOnlyPage,
     isPasswordChangePage,
     loading,
     permissionError,

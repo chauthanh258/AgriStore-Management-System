@@ -149,6 +149,25 @@ export default function InventoryPage() {
   const transferIdRef = useRef<string | null>(null);
   const warehouseActionLockRef = useRef(false);
 
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active) return;
+      const params = new URLSearchParams(window.location.search);
+      const productSearch = params.get("search");
+      const warehouseId = params.get("warehouseId");
+      if (productSearch) {
+        setSearchText(productSearch);
+        setSearch(productSearch);
+      }
+      if (warehouseId) setSelectedWarehouseId(warehouseId);
+      if (params.get("lowStockOnly") === "true") setLowStockOnly(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const inventoryRequestKey = `${page}:${selectedWarehouseId}:${search}:${lowStockOnly}:${inventoryReloadCount}`;
   const currentInventoryRequest = inventoryRequestState?.requestKey === inventoryRequestKey
     ? inventoryRequestState

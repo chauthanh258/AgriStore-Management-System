@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   AdminModal,
   DataTable,
+  IconButton,
   PageHeader,
   StatusBadge
 } from "../../../components/admin/admin-ui";
@@ -23,8 +24,9 @@ import {
   updatePaymentStatus,
   type Payment
 } from "../../../services/payments/payment.service";
-import { getAdminOrders } from "../../../services/orders/admin-order.service";
+import { getAdminOrder, getAdminOrders } from "../../../services/orders/admin-order.service";
 import type { Order } from "../../../types/api";
+import { Eye } from "lucide-react";
 
 const useMock = process.env.NEXT_PUBLIC_USE_MOCK_API !== "false";
 const orderStatuses = ["Pending", "Confirmed", "Processing", "Shipping", "Completed", "Cancelled"];
@@ -36,6 +38,7 @@ function isNotFound(error: unknown) {
 export default function OrdersPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [apiOrders, setApiOrders] = useState<Order[]>([]);
+  const [deepLinkOrder, setDeepLinkOrder] = useState<Order | null>(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [error, setError] = useState("");
@@ -59,8 +62,29 @@ export default function OrdersPage() {
       .finally(() => setLoading(false));
   }, []);
 
+  useEffect(() => {
+    if (useMock) return;
+    const orderId = new URLSearchParams(window.location.search).get("orderId");
+    if (!orderId) return;
+
+    let active = true;
+    getAdminOrder(orderId)
+      .then((order) => {
+        if (!active) return;
+        setDeepLinkOrder(order);
+        setSelectedId(order.id);
+      })
+      .catch((loadError: unknown) =>
+        active && setError(loadError instanceof Error ? loadError.message : "Không thể tải đơn hàng được yêu cầu.")
+      );
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const currentOrders = useMock ? orders : apiOrders;
-  const selectedOrder = currentOrders.find((order) => order.id === selectedId);
+  const selectedOrder = currentOrders.find((order) => order.id === selectedId) ??
+    (deepLinkOrder?.id === selectedId ? deepLinkOrder : undefined);
   const filteredOrders = useMemo(
     () =>
       currentOrders.filter((order) => {
@@ -102,6 +126,7 @@ export default function OrdersPage() {
   }, [selectedOrder]);
 
   function openOrder(orderId: string) {
+    setDeepLinkOrder(null);
     setPayment(null);
     setDelivery(null);
     setDetailError("");
@@ -228,7 +253,7 @@ export default function OrdersPage() {
         ) : filteredOrders.length === 0 ? (
           <p className="py-8 text-center text-xs text-[#66736a]">Không tìm thấy đơn hàng phù hợp.</p>
         ) : (
-          <DataTable headers={["Mã đơn / ngày", "Khách hàng", "Sản phẩm", "Tổng tiền", "Trạng thái"]}>
+          <DataTable headers={["Mã đơn / ngày", "Khách hàng", "Sản phẩm", "Tổng tiền", "Trạng thái", "Hành động"]}>
             {filteredOrders.map((order) => {
               const customer = customers.find((item) => item.id === order.customerId);
               return (
@@ -241,6 +266,11 @@ export default function OrdersPage() {
                   <td className="px-3 py-3">{order.details[0]?.productName ?? "—"}{order.details.length > 1 ? ` + ${order.details.length - 1} sản phẩm` : ""}</td>
                   <td className="px-3 py-3 font-semibold">{formatCurrency(order.totalAmount)}</td>
                   <td className="px-3 py-3"><StatusBadge tone={statusTone(order.status)}>{order.status}</StatusBadge></td>
+                  <td className="px-3 py-3">
+                    <div className="flex items-center gap-2">
+                      <IconButton label={`Xem đơn ${order.code}`} onClick={() => openOrder(order.id)}><Eye className="h-4 w-4" /></IconButton>
+                    </div>
+                  </td>
                 </tr>
               );
             })}

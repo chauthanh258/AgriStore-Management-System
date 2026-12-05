@@ -66,7 +66,7 @@ export default function PurchaseOrderDetailModal({
   const reconciliationRequested = useRef(false);
   const [reconciliationLoaded, setReconciliationLoaded] = useState(false);
   const [history, setHistory] = useState<StockTransaction[]>([]);
-  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(!mock);
   const [historyError, setHistoryError] = useState("");
 
   useEffect(() => {
@@ -93,8 +93,6 @@ export default function PurchaseOrderDetailModal({
   useEffect(() => {
     if (!orderId || mock) return;
     let active = true;
-    setHistoryLoading(true);
-    setHistoryError("");
     getStockTransactions({ referenceType: "PurchaseOrder", referenceId: orderId, pageSize: 50 })
       .then((result) => {
         if (!active) return;
@@ -115,6 +113,8 @@ export default function PurchaseOrderDetailModal({
     setOrder(null);
     setError(unresolved ? "Kết quả thao tác trước chưa rõ. Hãy đối soát đơn và giao dịch kho trước khi thao tác tiếp để tránh nhận trùng." : "");
     setNotice("");
+    setHistoryLoading(!mock);
+    setHistoryError("");
     setConfirmation(null);
     setReloadRequired(Boolean(unresolved));
     setOutcomeUncertain(Boolean(unresolved));

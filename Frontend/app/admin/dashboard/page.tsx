@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   PageHeader,
   KpiGrid,
@@ -14,7 +14,10 @@ import { inventory, orders, revenueReport } from "../../../data/admin-mock";
 import { products } from "../../../data/mock";
 import { formatCurrency } from "../../../lib/formatters";
 import { getRevenueReport } from "../../../services/reports/report.service";
-import type { RevenueReport as ApiRevenueReport } from "../../../types/api";
+import { getLowStock } from "../../../services/inventory/inventory.service";
+import { getAdminOrders } from "../../../services/orders/admin-order.service";
+import { useRealtimeEvents, useRealtimeStatus } from "../../../providers/realtime-provider";
+import type { Order, RevenueReport as ApiRevenueReport } from "../../../types/api";
 
 const useMock = process.env.NEXT_PUBLIC_USE_MOCK_API !== "false";
 
@@ -27,25 +30,54 @@ function localDate(date: Date) {
 
 export default function AdminDashboardPage() {
   const [report, setReport] = useState<ApiRevenueReport | null>(null);
+  const [apiOrders, setApiOrders] = useState<Order[]>([]);
+  const [lowStockCount, setLowStockCount] = useState(0);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(!useMock);
+  const realtime = useRealtimeStatus();
 
-  useEffect(() => {
+  const refreshDashboard = useCallback(async () => {
     if (useMock) return;
     const today = new Date();
-    getRevenueReport({
-      fromDate: localDate(new Date(today.getFullYear(), today.getMonth(), 1)),
-      toDate: localDate(today),
-      groupBy: "day"
-    })
-      .then(setReport)
-      .catch((loadError: unknown) =>
-        setError(loadError instanceof Error ? loadError.message : "Không thể tải doanh thu.")
-      )
-      .finally(() => setLoading(false));
+    setError("");
+    try {
+      const [nextReport, orderResult, lowStockResult] = await Promise.all([
+        getRevenueReport({
+          fromDate: localDate(new Date(today.getFullYear(), today.getMonth(), 1)),
+          toDate: localDate(today),
+          groupBy: "day"
+        }),
+        getAdminOrders({ page: 1, pageSize: 100 }),
+        getLowStock({ page: 1, pageSize: 1 })
+      ]);
+      setReport(nextReport);
+      setApiOrders(orderResult.items);
+      setLowStockCount(lowStockResult.totalCount);
+    } catch (loadError: unknown) {
+      setError(loadError instanceof Error ? loadError.message : "Không thể tải dữ liệu Dashboard.");
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
+  useEffect(() => {
+    void Promise.resolve().then(refreshDashboard);
+  }, [refreshDashboard]);
+
+  useRealtimeEvents("NewOrder", () => {
+    setLoading(true);
+    void refreshDashboard();
+  });
+  useRealtimeEvents("LowStock", () => {
+    setLoading(true);
+    void refreshDashboard();
+  });
+
   const currentReport = useMock ? revenueReport : report;
+  const currentOrders = useMock ? orders : apiOrders;
+  const currentLowStockCount = useMock
+    ? inventory.filter((item) => item.isLowStock).length
+    : lowStockCount;
   return (
     <>
       <PageHeader
@@ -62,6 +94,11 @@ export default function AdminDashboardPage() {
         }
       />
       {error && <div role="alert" className="mb-4 rounded-lg bg-red-50 px-4 py-3 text-xs text-red-700">{error}</div>}
+      {!useMock && realtime.status !== "connected" && (
+        <div role={realtime.error ? "alert" : "status"} className="mb-4 rounded-lg bg-amber-50 px-4 py-3 text-xs text-amber-800">
+          Realtime: {realtime.error ?? "Đang kết nối SignalR"}.
+        </div>
+      )}
       <KpiGrid
         items={[
           {
@@ -78,13 +115,13 @@ export default function AdminDashboardPage() {
           },
           {
             label: "Cảnh báo tồn kho thấp",
-            value: `${inventory.filter((item) => item.isLowStock).length} SKU`,
+            value: `${currentLowStockCount} SKU`,
             hint: "Cần kiểm tra tồn kho",
             tone: "amber"
           },
           {
             label: "Đơn chờ xử lý",
-            value: `${orders.filter((order) => ["Pending", "Processing"].includes(order.status)).length} đơn`,
+            value: `${currentOrders.filter((order) => ["Pending", "Confirmed", "Processing"].includes(order.status)).length} đơn`,
             hint: "Theo dữ liệu vận hành",
             tone: "amber"
           }
@@ -139,7 +176,7 @@ export default function AdminDashboardPage() {
         </Panel>
         <Panel title="Đơn chờ xử lý tiếp">
           <div className="space-y-2">
-            {orders.slice(0, 3).map((order) => (
+            {currentOrders.slice(0, 3).map((order) => (
               <div
                 className="flex items-center justify-between rounded-lg bg-[#f2f7ef] p-3 text-xs"
                 key={order.id}
@@ -157,7 +194,7 @@ export default function AdminDashboardPage() {
         </Panel>
       </div>
       <p className="mt-4 text-[10px] text-[#66736a]">
-        {useMock ? "Dữ liệu minh họa" : "Dữ liệu từ báo cáo doanh thu"} · Tồn kho cảnh báo: {inventory.filter((item) => item.isLowStock).length} SKU
+        {useMock ? "Dữ liệu minh họa" : "Dữ liệu realtime từ API"} · Tồn kho cảnh báo: {currentLowStockCount} SKU
       </p>
     </>
   );

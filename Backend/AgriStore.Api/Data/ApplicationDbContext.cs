@@ -374,6 +374,7 @@ public class ApplicationDbContext : IdentityDbContext<
             entity.HasKey(item => item.Id);
             entity.Property(item => item.Title).HasMaxLength(200).IsRequired();
             entity.Property(item => item.Type).HasMaxLength(50).IsRequired();
+            entity.Property(item => item.ActionUrl).HasMaxLength(1000);
             entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(item => item.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
