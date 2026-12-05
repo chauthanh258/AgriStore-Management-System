@@ -151,6 +151,58 @@ public sealed class UserService(
         return user is null ? null : await MapUserAsync(user);
     }
 
+    public async Task<UserServiceResult<UserResponse>> UpdateOwnProfileAsync(
+        Guid userId,
+        UpdateOwnProfileRequest request,
+        CancellationToken cancellationToken)
+    {
+        var user = await userManager.FindByIdAsync(userId.ToString());
+        if (user is null)
+        {
+            return UserServiceResult<UserResponse>.Failure(404, "Không tìm thấy user.");
+        }
+
+        var normalizedEmail = userManager.NormalizeEmail(request.Email);
+        var emailInUse = await dbContext.Users
+            .AsNoTracking()
+            .AnyAsync(item => item.Id != userId && item.NormalizedEmail == normalizedEmail, cancellationToken);
+
+        if (emailInUse)
+        {
+            return UserServiceResult<UserResponse>.Failure(409, "Email đã được sử dụng bởi user khác.");
+        }
+
+        user.FullName = request.FullName.Trim();
+        user.PhoneNumber = string.IsNullOrWhiteSpace(request.PhoneNumber)
+            ? null
+            : request.PhoneNumber.Trim();
+        if (request.Avatar is not null)
+        {
+            user.Avatar = string.IsNullOrWhiteSpace(request.Avatar)
+                ? null
+                : request.Avatar.Trim();
+        }
+        user.UpdatedAt = DateTime.UtcNow;
+
+        var emailResult = await userManager.SetEmailAsync(user, request.Email.Trim());
+        if (!emailResult.Succeeded)
+        {
+            return UserServiceResult<UserResponse>.Failure(
+                400,
+                emailResult.Errors.Select(error => error.Description).ToArray());
+        }
+
+        var updateResult = await userManager.UpdateAsync(user);
+        if (!updateResult.Succeeded)
+        {
+            return UserServiceResult<UserResponse>.Failure(
+                400,
+                updateResult.Errors.Select(error => error.Description).ToArray());
+        }
+
+        return UserServiceResult<UserResponse>.Success(await MapUserAsync(user));
+    }
+
     public async Task<UserServiceResult<UserResponse>> UpdateAsync(
         Guid id,
         UpdateUserRequest request,

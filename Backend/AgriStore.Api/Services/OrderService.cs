@@ -52,60 +52,39 @@ public sealed class OrderService(
             ordersQuery = ordersQuery.Where(order => order.OrderDate < toDate);
         }
 
-        var totalCount = await ordersQuery.CountAsync(cancellationToken);
-
-        var skip = ((long)page - 1) * pageSize;
-        var orders = skip > int.MaxValue
-            ? new List<Order>()
-            : await ordersQuery
-                .OrderByDescending(order => order.OrderDate)
-                .ThenByDescending(order => order.Id)
-                .Skip((int)skip)
-                .Take(pageSize)
-                .ToListAsync(cancellationToken);
-
-        var orderIds = orders.Select(order => order.Id).ToArray();
-        var details = await (
-            from detail in dbContext.OrderDetails.AsNoTracking()
-            join product in dbContext.Products.AsNoTracking()
-                on detail.ProductId equals product.Id
-            where orderIds.Contains(detail.OrderId)
-            orderby detail.OrderId, detail.Id
-            select new
-            {
-                detail.OrderId,
-                Response = new OrderDetailResponse(
-                    detail.Id,
-                    product.Id,
-                    product.Code,
-                    product.Name,
-                    detail.Quantity,
-                    detail.UnitPrice,
-                    detail.Discount,
-                    detail.TotalPrice)
-            })
-            .ToListAsync(cancellationToken);
-        var detailsByOrder = details
-            .GroupBy(item => item.OrderId)
-            .ToDictionary(
-                group => group.Key,
-                group => (IReadOnlyCollection<OrderDetailResponse>)group
-                    .Select(item => item.Response)
-                    .ToArray());
-        var responses = orders
-            .Select(order => MapOrder(
-                order,
-                detailsByOrder.GetValueOrDefault(order.Id) ?? Array.Empty<OrderDetailResponse>()))
-            .ToArray();
-
-        var totalPages = (int)Math.Ceiling(totalCount / (double)pageSize);
-
-        return new OrderListResponse(
-            responses,
+        return await BuildOrderListResponseAsync(
+            ordersQuery,
             page,
             pageSize,
-            totalCount,
-            totalPages);
+            cancellationToken);
+    }
+
+    public async Task<OrderListResponse> GetCustomerOrdersAsync(
+        Guid userId,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
+        page = Math.Max(page, 1);
+        pageSize = Math.Clamp(pageSize, 1, MaxPageSize);
+
+        var customerId = await dbContext.Customers
+            .AsNoTracking()
+            .Where(customer => customer.UserId == userId)
+            .Select(customer => (Guid?)customer.Id)
+            .SingleOrDefaultAsync(cancellationToken);
+
+        var ordersQuery = dbContext.Orders
+            .AsNoTracking()
+            .Where(order =>
+                order.UserId == userId ||
+                (customerId.HasValue && order.CustomerId == customerId.Value));
+
+        return await BuildOrderListResponseAsync(
+            ordersQuery,
+            page,
+            pageSize,
+            cancellationToken);
     }
 
     public async Task<OrderResponse?> GetByIdAsync(
@@ -842,6 +821,65 @@ public sealed class OrderService(
             .ToListAsync(cancellationToken);
 
         return MapOrder(order, details);
+    }
+
+    private async Task<OrderListResponse> BuildOrderListResponseAsync(
+        IQueryable<Order> ordersQuery,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
+        var totalCount = await ordersQuery.CountAsync(cancellationToken);
+        var skip = ((long)page - 1) * pageSize;
+        var orders = skip > int.MaxValue
+            ? new List<Order>()
+            : await ordersQuery
+                .OrderByDescending(order => order.OrderDate)
+                .ThenByDescending(order => order.Id)
+                .Skip((int)skip)
+                .Take(pageSize)
+                .ToListAsync(cancellationToken);
+
+        var orderIds = orders.Select(order => order.Id).ToArray();
+        var details = await (
+            from detail in dbContext.OrderDetails.AsNoTracking()
+            join product in dbContext.Products.AsNoTracking()
+                on detail.ProductId equals product.Id
+            where orderIds.Contains(detail.OrderId)
+            orderby detail.OrderId, detail.Id
+            select new
+            {
+                detail.OrderId,
+                Response = new OrderDetailResponse(
+                    detail.Id,
+                    product.Id,
+                    product.Code,
+                    product.Name,
+                    detail.Quantity,
+                    detail.UnitPrice,
+                    detail.Discount,
+                    detail.TotalPrice)
+            })
+            .ToListAsync(cancellationToken);
+        var detailsByOrder = details
+            .GroupBy(item => item.OrderId)
+            .ToDictionary(
+                group => group.Key,
+                group => (IReadOnlyCollection<OrderDetailResponse>)group
+                    .Select(item => item.Response)
+                    .ToArray());
+        var responses = orders
+            .Select(order => MapOrder(
+                order,
+                detailsByOrder.GetValueOrDefault(order.Id) ?? Array.Empty<OrderDetailResponse>()))
+            .ToArray();
+
+        return new OrderListResponse(
+            responses,
+            page,
+            pageSize,
+            totalCount,
+            (int)Math.Ceiling(totalCount / (double)pageSize));
     }
 
     private static OrderResponse MapOrder(

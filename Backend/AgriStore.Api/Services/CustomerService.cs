@@ -97,6 +97,74 @@ public sealed class CustomerService(ApplicationDbContext dbContext) : ICustomerS
             .SingleOrDefaultAsync(cancellationToken);
     }
 
+    public async Task<CustomerResponse?> GetByUserIdAsync(
+        Guid userId,
+        CancellationToken cancellationToken)
+    {
+        var customerId = await GetIdByUserIdAsync(userId, cancellationToken);
+        return customerId.HasValue
+            ? await GetByIdAsync(customerId.Value, cancellationToken)
+            : null;
+    }
+
+    public async Task<CustomerResponse?> UpdateAccountProfileAsync(
+        Guid userId,
+        UpdateAccountProfileRequest request,
+        CancellationToken cancellationToken)
+    {
+        var customer = await dbContext.Customers
+            .SingleOrDefaultAsync(item => item.UserId == userId, cancellationToken);
+        var user = await dbContext.Users
+            .SingleOrDefaultAsync(item => item.Id == userId, cancellationToken);
+
+        if (customer is null || user is null)
+        {
+            return null;
+        }
+
+        var phone = request.Phone.Trim();
+        var phoneUsedByAnotherCustomer = await dbContext.Customers
+            .AsNoTracking()
+            .AnyAsync(item => item.Id != customer.Id && item.Phone == phone, cancellationToken);
+
+        if (phoneUsedByAnotherCustomer)
+        {
+            throw new InvalidOperationException("Số điện thoại đã tồn tại.");
+        }
+
+        var fullName = request.FullName.Trim();
+        if (!string.Equals(customer.FullName, fullName, StringComparison.Ordinal))
+        {
+            var defaultAddress = await dbContext.Addresses
+                .FirstOrDefaultAsync(
+                    address => address.CustomerId == customer.Id && address.IsDefault,
+                    cancellationToken);
+
+            if (defaultAddress is not null)
+            {
+                defaultAddress.ReceiverName = fullName;
+            }
+        }
+
+        if (!string.Equals(user.PhoneNumber, phone, StringComparison.Ordinal))
+        {
+            user.PhoneNumberConfirmed = false;
+        }
+
+        customer.FullName = fullName;
+        customer.Phone = phone;
+        customer.Gender = CleanText(request.Gender);
+        customer.DateOfBirth = request.DateOfBirth?.ToUniversalTime();
+        customer.Notes = CleanText(request.Notes);
+        user.FullName = fullName;
+        user.PhoneNumber = phone;
+        user.UpdatedAt = DateTime.UtcNow;
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return await GetByIdAsync(customer.Id, cancellationToken);
+    }
+
     public async Task<CustomerResponse> CreateAsync(
         CreateCustomerRequest request,
         CancellationToken cancellationToken)
@@ -414,6 +482,19 @@ public sealed class CustomerService(ApplicationDbContext dbContext) : ICustomerS
         if (address is null)
         {
             return false;
+        }
+
+        if (address.IsDefault)
+        {
+            var remainingAddresses = await dbContext.Addresses
+                .Where(item => item.CustomerId == customerId && item.Id != addressId)
+                .OrderBy(item => item.Id)
+                .ToListAsync(cancellationToken);
+
+            for (var index = 0; index < remainingAddresses.Count; index++)
+            {
+                remainingAddresses[index].IsDefault = index == 0;
+            }
         }
 
         dbContext.Addresses.Remove(address);

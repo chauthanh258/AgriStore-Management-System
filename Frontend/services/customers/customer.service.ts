@@ -4,7 +4,8 @@ import type {
   AddressBookResponse,
   AddressRequest,
   Customer,
-  PaginatedResponse
+  PaginatedResponse,
+  UpdateAccountProfileRequest
 } from "../../types/api";
 
 export async function getCustomers(params: { page?: number; pageSize?: number; search?: string } = {}) {
@@ -48,9 +49,23 @@ export async function getAccountAddresses() {
   return response.data;
 }
 
+export async function getAccountProfile() {
+  const response = await apiClient.get<Customer>("/api/account/profile");
+  return response.data;
+}
+
+export async function updateAccountProfile(request: UpdateAccountProfileRequest) {
+  const response = await apiClient.put<Customer>("/api/account/profile", request);
+  return response.data;
+}
+
 export async function createAccountAddress(request: AddressRequest) {
   const response = await apiClient.post<Address>("/api/account/addresses", request);
   return response.data;
+}
+
+export async function deleteAccountAddress(addressId: string) {
+  await apiClient.delete(`/api/account/addresses/${addressId}`);
 }
 
 export async function updateAccountAddress(addressId: string, request: AddressRequest) {
