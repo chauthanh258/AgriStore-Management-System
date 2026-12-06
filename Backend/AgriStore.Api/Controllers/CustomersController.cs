@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using AgriStore.Api.DTOs.Customers;
 using AgriStore.Api.Security;
 using Microsoft.AspNetCore.Authorization;
@@ -41,6 +42,91 @@ public sealed class CustomersController(ICustomerService customerService) : Cont
         var customer = await customerService.GetByIdAsync(id, cancellationToken);
 
         return customer is null ? NotFound() : Ok(customer);
+    }
+
+    /// <summary>Returns a customer's point adjustment history.</summary>
+    [HttpGet("{customerId:guid}/loyalty-points")]
+    [ProducesResponseType(typeof(LoyaltyPointTransactionListResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<LoyaltyPointTransactionListResponse>> GetLoyaltyPointHistory(
+        Guid customerId,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        var history = await customerService.GetLoyaltyPointTransactionsAsync(
+            customerId,
+            page,
+            pageSize,
+            cancellationToken);
+
+        return history is null ? NotFound() : Ok(history);
+    }
+
+    /// <summary>Returns a single immutable loyalty-point adjustment.</summary>
+    [HttpGet("{customerId:guid}/loyalty-points/{transactionId:guid}")]
+    [ProducesResponseType(typeof(LoyaltyPointTransactionResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<LoyaltyPointTransactionResponse>> GetLoyaltyPointTransaction(
+        Guid customerId,
+        Guid transactionId,
+        CancellationToken cancellationToken)
+    {
+        var result = await customerService.GetLoyaltyPointTransactionAsync(
+            customerId,
+            transactionId,
+            cancellationToken);
+
+        return result is null ? NotFound() : Ok(result);
+    }
+
+    /// <summary>Applies an audited addition or deduction to a customer's points.</summary>
+    [HttpPost("{customerId:guid}/loyalty-points")]
+    [ProducesResponseType(typeof(LoyaltyPointTransactionResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<LoyaltyPointTransactionResponse>> AdjustLoyaltyPoints(
+        Guid customerId,
+        [FromBody] AdjustLoyaltyPointsRequest request,
+        CancellationToken cancellationToken)
+    {
+        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+        var createdBy = Guid.TryParse(userIdValue, out var userId) ? userId : (Guid?)null;
+
+        try
+        {
+            var result = await customerService.AdjustLoyaltyPointsAsync(
+                customerId,
+                request,
+                createdBy,
+                cancellationToken);
+
+            return result is null
+                ? NotFound()
+                : CreatedAtAction(
+                    nameof(GetLoyaltyPointTransaction),
+                    new { customerId, transactionId = result.Id },
+                    result);
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Title = "Điều chỉnh điểm không hợp lệ.",
+                Detail = exception.Message,
+                Status = StatusCodes.Status400BadRequest
+            });
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Không thể điều chỉnh điểm.",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict
+            });
+        }
     }
 
     [HttpPost]

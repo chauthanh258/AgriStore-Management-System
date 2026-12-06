@@ -1,5 +1,4 @@
 using System.ComponentModel.DataAnnotations;
-using System.Runtime.CompilerServices;
 
 namespace AgriStore.Api.DTOs.Customers;
 
@@ -19,7 +18,9 @@ public sealed record CreateCustomerRequest(
 
     String? Gender,
     DateTime? DateOfBirth,
-    String? Notes);
+    String? Notes,
+    [param: StringLength(100)]
+    string? Segment = null);
 
 public sealed record UpdateCustomerRequest(
     [param: Required(ErrorMessage = "Họ tên là bắt buộc.")]
@@ -37,7 +38,16 @@ public sealed record UpdateCustomerRequest(
 
     string? Gender,
     DateTime? DateOfBirth,
-    string? Notes);
+    string? Notes,
+    [param: StringLength(100)]
+    string? Segment = null);
+
+/// <summary>Adjusts a customer's loyalty-point balance with an audit reason.</summary>
+public sealed record AdjustLoyaltyPointsRequest(
+    int ChangePoints,
+    [param: Required]
+    [param: StringLength(500, MinimumLength = 3)]
+    string Reason);
 
 public sealed record UpdateAccountProfileRequest(
     [param: Required(ErrorMessage = "Họ tên là bắt buộc.")]

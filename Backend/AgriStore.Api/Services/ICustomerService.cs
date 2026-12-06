@@ -40,6 +40,24 @@ public interface ICustomerService
         UpdateCustomerRequest request,
         CancellationToken cancellationToken
     );
+
+    Task<LoyaltyPointTransactionListResponse?> GetLoyaltyPointTransactionsAsync(
+        Guid customerId,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken);
+
+    Task<LoyaltyPointTransactionResponse?> GetLoyaltyPointTransactionAsync(
+        Guid customerId,
+        Guid transactionId,
+        CancellationToken cancellationToken);
+
+    Task<LoyaltyPointTransactionResponse?> AdjustLoyaltyPointsAsync(
+        Guid customerId,
+        AdjustLoyaltyPointsRequest request,
+        Guid? createdBy,
+        CancellationToken cancellationToken);
+
     Task<bool> DeleteAsync(
         Guid Id,
         CancellationToken cancellationToken
