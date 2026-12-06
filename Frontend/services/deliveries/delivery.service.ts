@@ -4,11 +4,12 @@ export interface Delivery {
   id: string;
   orderId: string;
   trackingCode?: string | null;
-  driverName?: string | null;
-  driverPhone?: string | null;
+  shipperName?: string | null;
+  shipperPhone?: string | null;
   status: string;
-  scheduledAt?: string | null;
+  shippedAt?: string | null;
   deliveredAt?: string | null;
+  notes?: string | null;
 }
 
 export async function getDelivery(orderId: string) {

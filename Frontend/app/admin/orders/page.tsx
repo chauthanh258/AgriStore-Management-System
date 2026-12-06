@@ -24,12 +24,36 @@ import {
   updatePaymentStatus,
   type Payment
 } from "../../../services/payments/payment.service";
-import { getAdminOrder, getAdminOrders } from "../../../services/orders/admin-order.service";
+import {
+  getAdminOrder,
+  getAdminOrders,
+  updateOrderStatus
+} from "../../../services/orders/admin-order.service";
 import type { Order } from "../../../types/api";
 import { Eye } from "lucide-react";
 
 const useMock = process.env.NEXT_PUBLIC_USE_MOCK_API !== "false";
 const orderStatuses = ["Pending", "Confirmed", "Processing", "Shipping", "Completed", "Cancelled"];
+const orderChannels = [
+  { value: "All", label: "Tất cả đơn" },
+  { value: "Online", label: "Đơn online" },
+  { value: "POS", label: "Đơn POS" }
+] as const;
+const orderStatusLabels: Record<string, string> = {
+  Pending: "Chờ xác nhận",
+  Confirmed: "Đã xác nhận",
+  Processing: "Đang xử lý",
+  Shipping: "Đang giao hàng",
+  Completed: "Hoàn thành",
+  Cancelled: "Đã hủy"
+};
+const orderStatusActions: Record<string, Array<{ status: string; label: string }>> = {
+  Pending: [
+    { status: "Confirmed", label: "Xác nhận đơn" },
+    { status: "Cancelled", label: "Hủy đơn" }
+  ],
+  Confirmed: [{ status: "Cancelled", label: "Hủy đơn" }]
+};
 
 function isNotFound(error: unknown) {
   return axios.isAxiosError(error) && error.response?.status === 404;
@@ -38,14 +62,20 @@ function isNotFound(error: unknown) {
 export default function OrdersPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [apiOrders, setApiOrders] = useState<Order[]>([]);
+  const [mockOrders, setMockOrders] = useState(orders);
   const [deepLinkOrder, setDeepLinkOrder] = useState<Order | null>(null);
   const [search, setSearch] = useState("");
+  const [channelFilter, setChannelFilter] = useState<(typeof orderChannels)[number]["value"]>("All");
   const [statusFilter, setStatusFilter] = useState("All");
   const [error, setError] = useState("");
   const [detailError, setDetailError] = useState("");
   const [loading, setLoading] = useState(!useMock);
   const [saving, setSaving] = useState(false);
+  const [paymentLoading, setPaymentLoading] = useState(!useMock);
+  const [paymentLoadError, setPaymentLoadError] = useState(false);
   const [payment, setPayment] = useState<Payment | null>(null);
+  const [deliveryLoading, setDeliveryLoading] = useState(!useMock);
+  const [deliveryLoadError, setDeliveryLoadError] = useState(false);
   const [delivery, setDelivery] = useState<Delivery | null>(null);
   const [paymentMethod, setPaymentMethod] = useState("Cash");
   const [trackingCode, setTrackingCode] = useState("");
@@ -82,44 +112,64 @@ export default function OrdersPage() {
     };
   }, []);
 
-  const currentOrders = useMock ? orders : apiOrders;
+  const currentOrders = useMock ? mockOrders : apiOrders;
   const selectedOrder = currentOrders.find((order) => order.id === selectedId) ??
     (deepLinkOrder?.id === selectedId ? deepLinkOrder : undefined);
+  const isOnlineOrder = Boolean(selectedOrder?.shippingAddressId && selectedOrder.shippingMethodId);
+  const selectedPaymentMethod = isOnlineOrder
+    ? ["BankTransfer", "CashOnDelivery"].includes(paymentMethod) ? paymentMethod : "BankTransfer"
+    : ["Cash", "BankTransfer"].includes(paymentMethod) ? paymentMethod : "Cash";
   const filteredOrders = useMemo(
     () =>
       currentOrders.filter((order) => {
         const customerName = customers.find((customer) => customer.id === order.customerId)?.fullName ?? "";
         const searchText = `${order.code} ${order.status} ${customerName} ${order.details.map((item) => item.productName).join(" ")}`.toLowerCase();
+        const isOnline = Boolean(order.shippingAddressId && order.shippingMethodId);
         return (
+          (channelFilter === "All" || (channelFilter === "Online" ? isOnline : !isOnline)) &&
           (statusFilter === "All" || order.status === statusFilter) &&
           searchText.includes(search.trim().toLowerCase())
         );
       }),
-    [currentOrders, search, statusFilter]
+    [channelFilter, currentOrders, search, statusFilter]
   );
 
   useEffect(() => {
     if (!selectedOrder || useMock) return;
 
     let active = true;
-    Promise.all([
-      getPayment(selectedOrder.id).catch((loadError: unknown) => {
-        if (isNotFound(loadError)) return null;
-        throw loadError;
-      }),
-      getDelivery(selectedOrder.id).catch((loadError: unknown) => {
-        if (isNotFound(loadError)) return null;
-        throw loadError;
+    getPayment(selectedOrder.id)
+      .then((currentPayment) => {
+        if (active) setPayment(currentPayment);
       })
-    ])
-      .then(([currentPayment, currentDelivery]) => {
+      .catch((loadError: unknown) => {
         if (!active) return;
-        setPayment(currentPayment);
-        setDelivery(currentDelivery);
+        if (isNotFound(loadError)) {
+          setPayment(null);
+          return;
+        }
+        setPaymentLoadError(true);
+        setDetailError(loadError instanceof Error ? loadError.message : "Không thể tải thông tin thanh toán.");
       })
-      .catch((loadError: unknown) =>
-        active && setDetailError(loadError instanceof Error ? loadError.message : "Không thể tải thanh toán và giao hàng.")
-      );
+      .finally(() => {
+        if (active) setPaymentLoading(false);
+      });
+    getDelivery(selectedOrder.id)
+      .then((currentDelivery) => {
+        if (active) setDelivery(currentDelivery);
+      })
+      .catch((loadError: unknown) => {
+        if (!active) return;
+        if (isNotFound(loadError)) {
+          setDelivery(null);
+          return;
+        }
+        setDeliveryLoadError(true);
+        setDetailError(loadError instanceof Error ? loadError.message : "Không thể tải thông tin giao hàng.");
+      })
+      .finally(() => {
+        if (active) setDeliveryLoading(false);
+      });
     return () => {
       active = false;
     };
@@ -130,11 +180,54 @@ export default function OrdersPage() {
     setPayment(null);
     setDelivery(null);
     setDetailError("");
+    setPaymentLoading(!useMock);
+    setPaymentLoadError(false);
+    setDeliveryLoading(!useMock);
+    setDeliveryLoadError(false);
     setSelectedId(orderId);
   }
 
-  async function savePayment() {
+  function replaceOrder(updatedOrder: Order) {
+    if (useMock) {
+      setMockOrders((current) =>
+        current.map((order) => order.id === updatedOrder.id ? updatedOrder : order)
+      );
+      return;
+    }
+
+    setPaymentLoading(true);
+    setPaymentLoadError(false);
+    setDeliveryLoading(true);
+    setDeliveryLoadError(false);
+    setApiOrders((current) =>
+      current.map((order) => order.id === updatedOrder.id ? updatedOrder : order)
+    );
+    setDeepLinkOrder((current) =>
+      current?.id === updatedOrder.id ? updatedOrder : current
+    );
+  }
+
+  async function changeOrderStatus(status: string) {
     if (!selectedOrder) return;
+    setSaving(true);
+    setDetailError("");
+    try {
+      const updatedOrder = useMock
+        ? { ...selectedOrder, status }
+        : await updateOrderStatus(selectedOrder.id, { status });
+      replaceOrder(updatedOrder);
+      if (status === "Cancelled" && payment?.status === "Pending") {
+        setPayment({ ...payment, status: "Failed" });
+      }
+    } catch (saveError: unknown) {
+      setDetailError(saveError instanceof Error ? saveError.message : "Không thể cập nhật trạng thái đơn hàng.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function savePayment() {
+    if (!selectedOrder || ["Cancelled", "Completed"].includes(selectedOrder.status)) return;
     setSaving(true);
     setDetailError("");
     try {
@@ -142,14 +235,14 @@ export default function OrdersPage() {
         ? {
             id: `payment-${Date.now()}`,
             orderId: selectedOrder.id,
-            paymentMethod,
+            paymentMethod: selectedPaymentMethod,
             amount: selectedOrder.totalAmount,
-            status: paymentMethod === "Cash" ? "Paid" : "Pending",
+            status: selectedPaymentMethod === "Cash" ? "Paid" : "Pending",
             transactionCode: null,
-            paidAt: paymentMethod === "Cash" ? new Date().toISOString() : null,
+            paidAt: selectedPaymentMethod === "Cash" ? new Date().toISOString() : null,
             notes: useMock ? "Giao dịch mô phỏng" : null
           }
-        : await createPayment(selectedOrder.id, { paymentMethod });
+        : await createPayment(selectedOrder.id, { paymentMethod: selectedPaymentMethod });
       setPayment(result);
     } catch (saveError: unknown) {
       setDetailError(saveError instanceof Error ? saveError.message : "Không thể tạo thanh toán.");
@@ -159,7 +252,7 @@ export default function OrdersPage() {
   }
 
   async function changePaymentStatus(status: string) {
-    if (!selectedOrder || !payment) return;
+    if (!selectedOrder || !payment || ["Cancelled", "Completed"].includes(selectedOrder.status)) return;
     setSaving(true);
     setDetailError("");
     try {
@@ -175,7 +268,7 @@ export default function OrdersPage() {
   }
 
   async function saveDelivery() {
-    if (!selectedOrder) return;
+    if (!selectedOrder || !isOnlineOrder || selectedOrder.status !== "Confirmed") return;
     setSaving(true);
     setDetailError("");
     try {
@@ -184,8 +277,8 @@ export default function OrdersPage() {
             id: `delivery-${Date.now()}`,
             orderId: selectedOrder.id,
             trackingCode: trackingCode || null,
-            driverName: shipperName || null,
-            driverPhone: shipperPhone || null,
+            shipperName: shipperName || null,
+            shipperPhone: shipperPhone || null,
             status: "Preparing"
           }
         : await createDelivery(selectedOrder.id, {
@@ -210,6 +303,15 @@ export default function OrdersPage() {
         ? { ...delivery, status }
         : await updateDeliveryStatus(selectedOrder.id, status);
       setDelivery(result);
+      const orderStatus = status === "Shipped"
+        ? "Shipping"
+        : status === "Delivered"
+          ? "Completed"
+          : selectedOrder.status;
+      replaceOrder({ ...selectedOrder, status: orderStatus });
+      if (useMock && status === "Delivered" && payment?.paymentMethod === "CashOnDelivery" && payment.status === "Pending") {
+        setPayment({ ...payment, status: "Paid", paidAt: new Date().toISOString() });
+      }
     } catch (saveError: unknown) {
       setDetailError(saveError instanceof Error ? saveError.message : "Không thể cập nhật giao hàng.");
     } finally {
@@ -225,7 +327,22 @@ export default function OrdersPage() {
         description="Tra cứu đơn bán, lọc trạng thái và xử lý thanh toán, giao hàng."
       />
       {error && <div role="alert" className="mb-4 rounded-lg bg-red-50 px-4 py-3 text-xs text-red-700">{error}</div>}
-      <section className="mb-4 flex flex-wrap gap-3 rounded-xl border border-[#dfe8dd] bg-white p-3">
+      <section className="mb-4 rounded-xl border border-[#dfe8dd] bg-white p-3">
+        <div role="tablist" aria-label="Loại đơn hàng" className="mb-3 flex gap-2 border-b border-[#dfe8dd]">
+          {orderChannels.map(({ value, label }) => (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={channelFilter === value}
+              onClick={() => setChannelFilter(value)}
+              className={`px-4 py-3 text-xs font-bold ${channelFilter === value ? "border-b-2 border-[#006948] text-[#006948]" : "text-[#66736a]"}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="flex flex-wrap gap-3">
         <input
           aria-label="Tìm đơn hàng"
           className="min-w-[220px] flex-1 rounded-lg border border-[#dfe8dd] px-3 py-2 text-xs"
@@ -240,8 +357,9 @@ export default function OrdersPage() {
           onChange={(event) => setStatusFilter(event.target.value)}
         >
           <option value="All">Tất cả trạng thái</option>
-          {orderStatuses.map((status) => <option key={status} value={status}>{status}</option>)}
+          {orderStatuses.map((status) => <option key={status} value={status}>{orderStatusLabels[status]}</option>)}
         </select>
+        </div>
       </section>
       <section className="rounded-xl border border-[#dfe8dd] bg-white p-4">
         <div className="mb-3 flex justify-between text-xs text-[#66736a]">
@@ -265,7 +383,7 @@ export default function OrdersPage() {
                   <td className="px-3 py-3">{customer?.fullName ?? (order.customerId ? "Khách hàng" : "Khách vãng lai")}</td>
                   <td className="px-3 py-3">{order.details[0]?.productName ?? "—"}{order.details.length > 1 ? ` + ${order.details.length - 1} sản phẩm` : ""}</td>
                   <td className="px-3 py-3 font-semibold">{formatCurrency(order.totalAmount)}</td>
-                  <td className="px-3 py-3"><StatusBadge tone={statusTone(order.status)}>{order.status}</StatusBadge></td>
+                  <td className="px-3 py-3"><StatusBadge tone={statusTone(order.status)}>{orderStatusLabels[order.status] ?? order.status}</StatusBadge></td>
                   <td className="px-3 py-3">
                     <div className="flex items-center gap-2">
                       <IconButton label={`Xem đơn ${order.code}`} onClick={() => openOrder(order.id)}><Eye className="h-4 w-4" /></IconButton>
@@ -287,7 +405,40 @@ export default function OrdersPage() {
         >
           <div className="space-y-3 text-xs">
             {detailError && <div role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-red-700">{detailError}</div>}
-            <div className="flex items-center justify-between"><span>Trạng thái đơn</span><StatusBadge tone={statusTone(selectedOrder.status)}>{selectedOrder.status}</StatusBadge></div>
+            <section className="space-y-2 rounded-lg border border-[#e7eee4] p-3">
+              <div className="flex items-center justify-between">
+                <h3 className="font-bold">Trạng thái đơn</h3>
+                <StatusBadge tone={statusTone(selectedOrder.status)}>{orderStatusLabels[selectedOrder.status] ?? selectedOrder.status}</StatusBadge>
+              </div>
+              {orderStatusActions[selectedOrder.status]?.length ? (
+                <div className="flex flex-wrap gap-2">
+                  {orderStatusActions[selectedOrder.status].map(({ status, label }) => {
+                    const cannotCancelPaidOrder = status === "Cancelled" && payment?.status === "Paid";
+                    const cannotVerifyPayment = status === "Cancelled" && (paymentLoading || paymentLoadError);
+                    return (
+                      <button
+                        key={status}
+                        disabled={saving || cannotCancelPaidOrder || cannotVerifyPayment}
+                        onClick={() => changeOrderStatus(status)}
+                        className={`rounded-lg px-3 py-2 font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${
+                          status === "Cancelled"
+                            ? "border border-red-200 text-red-700"
+                            : "bg-[#006948] text-white"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+              {payment?.status === "Paid" && orderStatusActions[selectedOrder.status]?.some(({ status }) => status === "Cancelled") && (
+                <p className="text-amber-700">Cần hoàn tiền trước khi hủy đơn đã thanh toán.</p>
+              )}
+              {paymentLoadError && orderStatusActions[selectedOrder.status]?.some(({ status }) => status === "Cancelled") && (
+                <p className="text-amber-700">Không thể kiểm tra thanh toán nên tạm khóa thao tác hủy đơn.</p>
+              )}
+            </section>
             {selectedOrder.details.map((detail) => (
               <div className="flex justify-between rounded-lg bg-[#f2f7ef] p-3" key={detail.productId}>
                 <span>{detail.productName}<small className="block text-[#66736a]">{detail.quantity} × {formatCurrency(detail.unitPrice)}</small></span>
@@ -303,33 +454,48 @@ export default function OrdersPage() {
 
             <section id="payment-panel" className="space-y-3 rounded-lg border border-[#e7eee4] p-3">
               <div className="flex items-center justify-between"><h3 className="font-bold">Thanh toán</h3>{payment && <StatusBadge tone={statusTone(payment.status)}>{payment.status}</StatusBadge>}</div>
-              {payment ? (
+              {paymentLoading ? (
+                <p className="text-[#66736a]">Đang tải thông tin thanh toán...</p>
+              ) : paymentLoadError ? (
+                <p className="text-amber-700">Không thể kiểm tra thanh toán; hãy đóng và mở lại đơn hàng để thử lại.</p>
+              ) : payment ? (
                 <>
                   <p>{payment.paymentMethod} · {formatCurrency(payment.amount)}</p>
-                  {payment.status === "Pending" && (
+                  {payment.status === "Pending" && !["Cancelled", "Completed"].includes(selectedOrder.status) && payment.paymentMethod !== "CashOnDelivery" && (
                     <button disabled={saving} onClick={() => changePaymentStatus("Paid")} className="rounded-lg bg-[#006948] px-3 py-2 font-semibold text-white disabled:opacity-50">Xác nhận đã thanh toán</button>
                   )}
-                  {payment.status === "Failed" && (
+                  {payment.status === "Pending" && !["Cancelled", "Completed"].includes(selectedOrder.status) && payment.paymentMethod === "CashOnDelivery" && (
+                    <p className="text-[#66736a]">COD sẽ được xác nhận thanh toán sau khi giao hàng thành công.</p>
+                  )}
+                  {payment.status === "Failed" && !["Cancelled", "Completed"].includes(selectedOrder.status) && (
                     <button disabled={saving} onClick={() => changePaymentStatus("Pending")} className="rounded-lg border px-3 py-2 font-semibold disabled:opacity-50">Thử thanh toán lại</button>
                   )}
                 </>
               ) : (
-                <div className="flex flex-wrap gap-2">
-                  <select aria-label="Phương thức thanh toán" className="min-w-40 rounded-lg border p-2" value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)}>
-                    <option value="Cash">Tiền mặt</option>
-                    <option value="BankTransfer">Chuyển khoản</option>
-                    {selectedOrder.shippingAddressId && <option value="CashOnDelivery">Thanh toán khi nhận hàng</option>}
-                  </select>
-                  <button disabled={saving} onClick={savePayment} className="rounded-lg bg-[#006948] px-3 py-2 font-semibold text-white disabled:opacity-50">Tạo thanh toán</button>
-                </div>
+                ["Cancelled", "Completed"].includes(selectedOrder.status) ? (
+                  <p className="text-[#66736a]">Không thể tạo thanh toán cho đơn đã hủy hoặc hoàn tất.</p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    <select aria-label="Phương thức thanh toán" className="min-w-40 rounded-lg border p-2" value={selectedPaymentMethod} onChange={(event) => setPaymentMethod(event.target.value)}>
+                      {!isOnlineOrder && <option value="Cash">Tiền mặt</option>}
+                      <option value="BankTransfer">Chuyển khoản</option>
+                      {isOnlineOrder && <option value="CashOnDelivery">Thanh toán khi nhận hàng</option>}
+                    </select>
+                    <button disabled={saving} onClick={savePayment} className="rounded-lg bg-[#006948] px-3 py-2 font-semibold text-white disabled:opacity-50">Tạo thanh toán</button>
+                  </div>
+                )
               )}
             </section>
 
             <section id="delivery-panel" className="space-y-3 rounded-lg border border-[#e7eee4] p-3">
               <div className="flex items-center justify-between"><h3 className="font-bold">Giao hàng</h3>{delivery && <StatusBadge tone={statusTone(delivery.status)}>{delivery.status}</StatusBadge>}</div>
-              {delivery ? (
+              {deliveryLoading ? (
+                <p className="text-[#66736a]">Đang tải thông tin giao hàng...</p>
+              ) : deliveryLoadError ? (
+                <p className="text-amber-700">Không thể kiểm tra vận đơn; hãy đóng và mở lại đơn hàng để thử lại.</p>
+              ) : delivery ? (
                 <>
-                  <p>Mã vận đơn: {delivery.trackingCode || "Chưa có"} · Shipper: {delivery.driverName || "Chưa phân công"}</p>
+                  <p>Mã vận đơn: {delivery.trackingCode || "Chưa có"} · Shipper: {delivery.shipperName || "Chưa phân công"}{delivery.shipperPhone ? ` · ${delivery.shipperPhone}` : ""}</p>
                   {delivery.status === "Preparing" && <button disabled={saving} onClick={() => changeDeliveryStatus("Shipped")} className="rounded-lg bg-[#006948] px-3 py-2 font-semibold text-white disabled:opacity-50">Bắt đầu giao</button>}
                   {delivery.status === "Shipped" && (
                     <div className="flex gap-2">
@@ -341,13 +507,15 @@ export default function OrdersPage() {
                 </>
               ) : (
                 <>
-                  {selectedOrder.status !== "Confirmed" && !useMock && <p className="text-amber-700">Chỉ tạo vận đơn khi đơn hàng đã được xác nhận.</p>}
+                  {!isOnlineOrder
+                    ? <p className="text-[#66736a]">Đơn POS không có thông tin giao hàng để tạo vận đơn.</p>
+                    : selectedOrder.status !== "Confirmed" && <p className="text-amber-700">Chỉ tạo vận đơn khi đơn hàng đã được xác nhận.</p>}
                   <div className="grid gap-2 sm:grid-cols-3">
                     <input className="rounded-lg border p-2" placeholder="Mã vận đơn" value={trackingCode} onChange={(event) => setTrackingCode(event.target.value)} />
                     <input className="rounded-lg border p-2" placeholder="Tên shipper" value={shipperName} onChange={(event) => setShipperName(event.target.value)} />
                     <input className="rounded-lg border p-2" placeholder="SĐT shipper" value={shipperPhone} onChange={(event) => setShipperPhone(event.target.value)} />
                   </div>
-                  <button disabled={saving || (!useMock && selectedOrder.status !== "Confirmed")} onClick={saveDelivery} className="rounded-lg bg-[#006948] px-3 py-2 font-semibold text-white disabled:opacity-50">Tạo vận đơn</button>
+                  <button disabled={saving || !isOnlineOrder || selectedOrder.status !== "Confirmed"} onClick={saveDelivery} className="rounded-lg bg-[#006948] px-3 py-2 font-semibold text-white disabled:opacity-50">Tạo vận đơn</button>
                 </>
               )}
             </section>

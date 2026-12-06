@@ -230,13 +230,13 @@ export interface OrderDetail {
 export interface Order {
   id: string;
   code: string;
-  warehouseId: string;
-  customerId: string;
+  warehouseId: string | null;
+  customerId: string | null;
   userId: string | null;
   orderDate: string;
   status: string;
-  shippingAddressId: string;
-  shippingMethodId: string;
+  shippingAddressId: string | null;
+  shippingMethodId: string | null;
   subTotal: number;
   discountAmount: number;
   shippingFee: number;
