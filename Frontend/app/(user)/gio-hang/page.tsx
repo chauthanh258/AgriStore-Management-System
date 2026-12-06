@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { formatCurrency } from "../../../lib/formatters";
 import { useCart } from "../../../providers/cart-provider";
+import { useToast } from "../../../providers/toast-provider";
 import { productRepository } from "../../../services/products/product.repository";
 import type { Product } from "../../../types/api";
 import { CartItem } from "../../../components/(user)/cart/cart-item";
@@ -13,6 +14,7 @@ import { CartSummary } from "../../../components/(user)/cart/cart-summary";
 export default function CartPage() {
   const { cart, update, remove } = useCart();
   const router = useRouter();
+  const showToast = useToast();
   const [products, setProducts] = useState<Product[]>([]);
   const [loadingProducts, setLoadingProducts] = useState(true);
   const [productsError, setProductsError] = useState(false);
@@ -148,7 +150,10 @@ export default function CartPage() {
         <CartSummary
           subtotal={subtotal}
           disabled={!entries.length}
-          onCheckout={() => router.push("/dat-hang")}
+          onCheckout={() => {
+            showToast("Đang chuyển sang bước đặt hàng.", "info");
+            router.push("/dat-hang");
+          }}
         />
       </div>
     </main>
