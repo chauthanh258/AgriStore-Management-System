@@ -15,7 +15,14 @@ export async function getProducts(params: ProductQuery = {}) {
 
 export async function getProductById(id: string) {
   const response = await apiClient.get<Product>(`/api/products/${id}`);
-  return response.data;
+  const product = response.data;
+  return {
+    ...product,
+    mainImageUrl:
+      product.images?.find((image) => image.isMain)?.imageUrl ??
+      product.images?.[0]?.imageUrl ??
+      ""
+  };
 }
 
 export async function createProduct(request: ProductRequest) {
