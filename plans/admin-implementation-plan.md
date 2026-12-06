@@ -18,16 +18,16 @@ Phạm vi triển khai giữ nguyên Next.js App Router, TypeScript, Tailwind CS
 
 | Trang | Hiện trạng | Thiếu/cần cải thiện theo PRD | Mức ưu tiên |
 |---|---|---|---|
-| `/admin/dashboard` | Có KPI, biểu đồ doanh thu, top sản phẩm, đơn chờ bằng mock data | Bổ sung phân tách POS/Online, tiến độ liên kho, trạng thái loading/error/empty và link xử lý cảnh báo | P1 |
+| `/admin/dashboard` | KPI doanh thu/tồn kho, top sản phẩm và tổng hợp đơn dùng API khi tắt mock; cơ cấu danh mục vẫn demo | Bổ sung phân tách POS/Online, tiến độ liên kho và link xử lý cảnh báo; không hiển thị cơ cấu danh mục giả ở API mode | P1 |
 | `/admin/pos` | Có chọn sản phẩm, giỏ hàng, voucher và nút thanh toán; dữ liệu khách đang chọn từ select | Tìm khách bằng số điện thoại, cho phép guest, quản lý nhiều đơn chờ, action tăng/giảm/xóa dòng, loại bỏ hoàn toàn quét barcode, feedback thanh toán và kiểm tra tồn khả dụng | P0 |
 | `/admin/products` | Có tab Product/Category, CRUD Category/Product, upload ảnh, chọn Unit trong form | Thêm tab Unit và modal CRUD; đổi action text Sửa/Xóa thành icon; chuẩn hóa tab/filter/modal; hiển thị giá vốn, biên lợi nhuận, kho và tiêu chuẩn canh tác | P0 |
 | `/admin/orders` | Dùng `ResourcePage`, có tìm kiếm cơ bản và badge trạng thái | Tab/trạng thái đơn POS-Online, detail modal, cập nhật trạng thái giao hàng/thanh toán, xem chi tiết và hủy theo quyền | P1 |
 | `/admin/inventory` | Có KPI và danh sách tồn một kho, cảnh báo thấp | Chọn nhiều kho, tách tồn thực tế/giữ đơn/khả dụng, FIFO/date <48h, modal giao dịch Nhập/Xuất/Điều chỉnh/Chuyển, lịch sử và chặn tồn âm | P1 |
 | `/admin/purchase-orders` | Có danh sách PO mock qua `ResourcePage` | Tab NCC/PO, CRUD NCC, modal tạo/sửa PO và chi tiết sản phẩm, workflow nghiệm thu 4 bước, duyệt mới cộng tồn, in phiếu | P1 |
-| `/admin/customers` | Có danh sách khách, hạng và điểm mock | Detail modal, lịch sử đơn/địa chỉ/LTV/khẩu vị, điều chỉnh điểm theo quyền, phân nhóm khách hàng và tìm kiếm/lọc thực | P2 |
+| `/admin/customers` | CRUD, tìm kiếm/phân trang API, hồ sơ, địa chỉ, lịch sử đơn; phân khúc thủ công, điều chỉnh điểm có lý do và sổ điểm | LTV/khẩu vị chưa có contract | P2 |
 | `/admin/reviews` | Có filter, danh sách/detail, duyệt/từ chối cục bộ | Sửa bulk approve đang không thực hiện tác vụ; thêm khóa vi phạm, phản hồi khách, filter tìm kiếm thực, trạng thái API/error | P2 |
-| `/admin/vouchers` | Có danh sách voucher mock | Modal tạo/sửa, preview card, flash sale, điều kiện min order/mức giảm tối đa, guardrail không cộng dồn và giới hạn lượt dùng | P2 |
-| `/admin/reports` | Có KPI, chart, bộ lọc ngày và bảng top sản phẩm | Tab doanh thu/tồn kho/đơn hàng, chart lợi nhuận và phương thức thanh toán, inventory turnover/hao hụt, export có feedback | P2 |
+| `/admin/vouchers` | CRUD API, tìm kiếm/lọc trạng thái, thời hạn, mức giảm tối đa, giới hạn lượt dùng; chặn xóa voucher đã dùng | Thêm preview; flash sale/freeship cần nghiệp vụ/API riêng; import chưa nằm trong contract | P2 |
+| `/admin/reports` | Tab doanh thu/sản phẩm/tồn kho/đơn-thanh toán; lọc thời gian/kho, lợi nhuận gộp từ snapshot giá vốn và xuất XLSX có định dạng tiền, thông tin website/liên hệ | Tỷ trọng danh mục, vòng quay và hao hụt cần dữ liệu/API phù hợp; chưa xuất PDF | P2 |
 | `/admin/staff` | Có danh sách nhân viên và role badge mock | Modal CRUD/khóa mở tài khoản, gán role/warehouse/ca, ma trận quyền, audit log | P2 |
 | `/admin/thong-tin-ca-nhan` | Có form tài khoản cá nhân và đổi mật khẩu | Giữ nguyên, chỉ áp dụng shared form/feedback nếu cần; không mở rộng thành module ngoài PRD | P3 |
 | `/admin/settings` | Được khai báo trong sidebar nhưng chưa có route tương ứng | Tạo route cài đặt chỉ trong phạm vi PRD: thương hiệu/kho/nhiệt độ/cấu hình VietQR-thiết bị; phụ thuộc API nên đánh dấu blocker nếu chưa có contract | P3 |
@@ -223,16 +223,16 @@ Chỉ tạo service/repository/type mới khi API contract tương ứng đã t�
 | POS/Orders | `/api/orders`, `/api/orders/pos`, `/api/orders/{id}`, status, coupon | `services/orders/admin-order.service.ts` | Đủ contract; cần thay mock page bằng loader khi tắt mock |
 | Payment | `/api/orders/{id}/payment` GET/POST/status | `services/payments/payment.service.ts` | Đủ contract |
 | Delivery | `/api/orders/{id}/delivery` GET/POST/status | `services/deliveries/delivery.service.ts` | Đủ contract |
-| Customers | `/api/customers` CRUD và address book | `services/customers/customer.service.ts` | Đủ contract; points/segments chưa có endpoint riêng |
+| Customers | `/api/customers` CRUD/address book/điều chỉnh và lịch sử điểm; `/api/orders?customerId=...` lịch sử đơn | `services/customers/customer.service.ts`, `services/orders/admin-order.service.ts` | Đã nối CRUD hồ sơ/địa chỉ, lịch sử đơn/điểm và phân khúc thủ công; LTV/khẩu vị chưa có contract |
 | Inventory | `/api/inventories`, low-stock | `services/inventory/inventory.service.ts` | Đủ contract đọc tồn |
 | Stock transaction | `/api/stock-transactions` GET/detail/POST | `services/inventory/inventory.service.ts` | Đủ contract cho giao dịch |
 | Warehouses | `/api/warehouses` CRUD | `services/warehouses/warehouse.service.ts` | Đủ contract |
 | Suppliers | `/api/suppliers` CRUD/status | `services/suppliers/supplier.service.ts` | Đủ contract |
 | Purchase Orders | detail, create/update, add/remove detail, order, receive | `services/purchase-orders/purchase-order.service.ts` | Đủ contract chính; danh sách PO chưa có GET list |
 | Reviews | product reviews GET/POST, approval, delete | `services/reviews/review.service.ts` | Có contract nhưng chưa có endpoint list toàn bộ review |
-| Reports | revenue, top-selling, inventory | `services/reports/report.service.ts` | Đủ contract cho báo cáo hiện tại |
+| Reports | revenue, gross-profit từ cost snapshot, top-selling, inventory, sales-breakdown theo trạng thái đơn và phương thức thanh toán đã trả | `services/reports/report.service.ts` | Đã nối tab doanh thu/sản phẩm/tồn kho/đơn hàng và lợi nhuận; đơn cũ thiếu snapshot bị loại khỏi lợi nhuận và được đếm riêng; export XLSX có định dạng tiền và thông tin liên hệ |
 | Users/RBAC | users CRUD/status/roles; roles GET/CRUD | `services/users/user.service.ts`, `services/roles/role.service.ts` | Đủ contract cơ bản |
-| Voucher | Không có `Coupons/VouchersController` | Chưa tạo service | Blocker backend; chỉ được giữ form draft/preview |
+| Voucher | `/api/coupons` CRUD, tìm kiếm, lọc trạng thái và bảo vệ voucher đã dùng | `services/coupons/coupon.service.ts` | Đã nối CRUD; hỗ trợ Percent/Fixed, giới hạn lượt dùng và thời gian; CSV/import và freeship chưa có |
 | Audit log | Không có `AuditLogsController` | Chưa tạo service | Blocker backend |
 
 ### Quyết định triển khai tiếp theo
@@ -240,4 +240,4 @@ Chỉ tạo service/repository/type mới khi API contract tương ứng đã t�
 1. Dùng `NEXT_PUBLIC_USE_MOCK_API=false` để các page Admin chuyển sang API thật khi backend đang chạy.
 2. Nối loader/action thật trước cho Orders, Inventory, Suppliers/PO, Customers, Reports và Staff.
 3. Với Reviews, API hiện chỉ truy vấn theo `productId`; Admin cần endpoint list toàn bộ review hoặc query theo product trước khi bỏ mock hoàn toàn.
-4. Không giả lập API Voucher, Audit Log, loyalty points/segments hoặc export PDF khi backend chưa cung cấp contract.
+4. Không giả lập LTV/khẩu vị hoặc export PDF khi backend chưa cung cấp contract.
