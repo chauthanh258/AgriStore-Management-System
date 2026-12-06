@@ -116,7 +116,9 @@ function getCategoryDescendantIds(categoryId: string, categories: Category[]) {
 
 export default function ProductsAdminPage() {
   const [tab, setTab] = useState<"categories" | "products" | "units">("products");
-  const [categories, setCategories] = useState<Category[]>(mockCategories);
+  const [categories, setCategories] = useState<Category[]>(() =>
+    useMock ? mockCategories : []
+  );
   const [products, setProducts] = useState<Product[]>([]);
   const [units, setUnits] = useState<Unit[]>([]);
   const [query, setQuery] = useState("");
