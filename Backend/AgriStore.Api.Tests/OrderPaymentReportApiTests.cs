@@ -7,6 +7,9 @@ using AgriStore.Api.DTOs.Orders;
 using AgriStore.Api.DTOs.Payments;
 using AgriStore.Api.DTOs.Reports;
 using AgriStore.Api.DTOs.Warehouses;
+using AgriStore.Api.Data;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace AgriStore.Api.Tests;
 
@@ -195,6 +198,35 @@ public sealed class OrderPaymentReportApiTests
     }
 
     [Fact]
+    public async Task UpdatePaymentMethod_ResetsPaidPaymentAndRejectsCodForPosOrder()
+    {
+        using var factory = new ApiTestFactory();
+        using var client = factory.CreateClient();
+        var sale = await factory.SeedSaleAsync(quantity: 10);
+        var order = await CreatePosOrderAsync(client, sale, quantity: 2);
+
+        var createResponse = await client.PostAsJsonAsync(
+            $"/api/orders/{order.Id}/payment",
+            new CreatePaymentRequest("Cash", null, null));
+        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+
+        var updateResponse = await client.PatchAsJsonAsync(
+            $"/api/orders/{order.Id}/payment/method",
+            new UpdatePaymentMethodRequest("BankTransfer"));
+        Assert.Equal(HttpStatusCode.OK, updateResponse.StatusCode);
+        var updatedPayment = await updateResponse.Content.ReadFromJsonAsync<PaymentResponse>();
+        Assert.NotNull(updatedPayment);
+        Assert.Equal("BankTransfer", updatedPayment.PaymentMethod);
+        Assert.Equal("Pending", updatedPayment.Status);
+        Assert.Null(updatedPayment.PaidAt);
+
+        var invalidMethodResponse = await client.PatchAsJsonAsync(
+            $"/api/orders/{order.Id}/payment/method",
+            new UpdatePaymentMethodRequest("CashOnDelivery"));
+        Assert.Equal(HttpStatusCode.BadRequest, invalidMethodResponse.StatusCode);
+    }
+
+    [Fact]
     public async Task FailedPayment_IsExcludedFromRevenueAndTopSellingReports()
     {
         using var factory = new ApiTestFactory();
@@ -257,6 +289,88 @@ public sealed class OrderPaymentReportApiTests
         Assert.Equal(sale.ProductId, topProduct.ProductId);
         Assert.Equal(2m, topProduct.QuantitySold);
         Assert.Equal(200m, topProduct.Revenue);
+    }
+
+    [Fact]
+    public async Task SalesBreakdownGroupsCurrentOrderStatusesAndPaidPaymentMethods()
+    {
+        using var factory = new ApiTestFactory();
+        using var client = factory.CreateClient();
+        var sale = await factory.SeedSaleAsync(quantity: 20);
+        var paidOrder = await CreatePosOrderAsync(client, sale, quantity: 2);
+        var paidResponse = await client.PostAsJsonAsync(
+            $"/api/orders/{paidOrder.Id}/payment",
+            new CreatePaymentRequest("Cash", null, null));
+        Assert.Equal(HttpStatusCode.Created, paidResponse.StatusCode);
+
+        var pendingOrder = await CreatePosOrderAsync(client, sale, quantity: 1);
+        var pendingResponse = await client.PostAsJsonAsync(
+            $"/api/orders/{pendingOrder.Id}/payment",
+            new CreatePaymentRequest("BankTransfer", null, null));
+        Assert.Equal(HttpStatusCode.Created, pendingResponse.StatusCode);
+
+        var breakdown = await client.GetFromJsonAsync<SalesBreakdownResponse>(
+            "/api/reports/sales-breakdown?fromDate=2000-01-01&toDate=2099-12-31");
+
+        Assert.NotNull(breakdown);
+        var orderStatus = Assert.Single(breakdown.OrdersByStatus);
+        Assert.Equal("Confirmed", orderStatus.Status);
+        Assert.Equal(2, orderStatus.OrderCount);
+        Assert.Equal(paidOrder.TotalAmount + pendingOrder.TotalAmount, orderStatus.TotalAmount);
+
+        var paymentMethod = Assert.Single(breakdown.PaidPaymentsByMethod);
+        Assert.Equal("Cash", paymentMethod.PaymentMethod);
+        Assert.Equal(1, paymentMethod.PaymentCount);
+        Assert.Equal(paidOrder.TotalAmount, paymentMethod.TotalAmount);
+    }
+
+    [Fact]
+    public async Task GrossProfitUsesCostSnapshotsAndExcludesLegacyPaidOrders()
+    {
+        using var factory = new ApiTestFactory();
+        using var client = factory.CreateClient();
+        var sale = await factory.SeedSaleAsync(quantity: 20);
+        var snapshottedOrder = await CreatePosOrderAsync(client, sale, quantity: 2);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var detail = await dbContext.OrderDetails.SingleAsync(
+                item => item.OrderId == snapshottedOrder.Id);
+            Assert.Equal(50m, detail.UnitCostSnapshot);
+
+            var product = await dbContext.Products.SingleAsync(item => item.Id == sale.ProductId);
+            product.CostPrice = 70m;
+            await dbContext.SaveChangesAsync();
+        }
+
+        var legacyOrder = await CreatePosOrderAsync(client, sale, quantity: 2);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var detail = await dbContext.OrderDetails.SingleAsync(
+                item => item.OrderId == legacyOrder.Id);
+            detail.UnitCostSnapshot = null;
+            await dbContext.SaveChangesAsync();
+        }
+
+        foreach (var order in new[] { snapshottedOrder, legacyOrder })
+        {
+            var paymentResponse = await client.PostAsJsonAsync(
+                $"/api/orders/{order.Id}/payment",
+                new CreatePaymentRequest("Cash", null, null));
+            Assert.Equal(HttpStatusCode.Created, paymentResponse.StatusCode);
+        }
+
+        var report = await client.GetFromJsonAsync<GrossProfitReportResponse>(
+            "/api/reports/gross-profit?fromDate=2000-01-01&toDate=2099-12-31");
+
+        Assert.NotNull(report);
+        Assert.Equal(200m, report.NetSales);
+        Assert.Equal(100m, report.CostOfGoodsSold);
+        Assert.Equal(100m, report.GrossProfit);
+        Assert.Equal(1, report.IncludedPaidOrderCount);
+        Assert.Equal(1, report.ExcludedPaidOrderCount);
     }
 
     private static async Task<OrderResponse> CreatePosOrderAsync(
