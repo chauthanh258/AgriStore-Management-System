@@ -34,6 +34,31 @@ public sealed class ReportsController(IReportService reportService) : Controller
         }
     }
 
+    /// <summary>
+    /// Calculates gross profit from paid orders that have cost snapshots for every item.
+    /// </summary>
+    [HttpGet("gross-profit")]
+    [ProducesResponseType(typeof(GrossProfitReportResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<GrossProfitReportResponse>> GetGrossProfit(
+        [FromQuery] GrossProfitReportQuery query,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return Ok(await reportService.GetGrossProfitAsync(query, cancellationToken));
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Title = "Tham số báo cáo lợi nhuận không hợp lệ.",
+                Detail = exception.Message,
+                Status = StatusCodes.Status400BadRequest
+            });
+        }
+    }
+
     /// <summary>Trả về sản phẩm bán chạy theo số lượng trong khoảng ngày đã chọn.</summary>
     [HttpGet("top-selling-products")]
     [ProducesResponseType(typeof(IReadOnlyCollection<TopSellingProductResponse>), StatusCodes.Status200OK)]
@@ -65,5 +90,28 @@ public sealed class ReportsController(IReportService reportService) : Controller
         CancellationToken cancellationToken)
     {
         return Ok(await reportService.GetInventoryAsync(query, cancellationToken));
+    }
+
+    /// <summary>Summarizes order statuses and paid payment methods in a date range.</summary>
+    [HttpGet("sales-breakdown")]
+    [ProducesResponseType(typeof(SalesBreakdownResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<SalesBreakdownResponse>> GetSalesBreakdown(
+        [FromQuery] SalesBreakdownQuery query,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return Ok(await reportService.GetSalesBreakdownAsync(query, cancellationToken));
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Title = "Tham số báo cáo đơn hàng không hợp lệ.",
+                Detail = exception.Message,
+                Status = StatusCodes.Status400BadRequest
+            });
+        }
     }
 }

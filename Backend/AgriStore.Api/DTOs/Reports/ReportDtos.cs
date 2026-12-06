@@ -24,6 +24,21 @@ public sealed record RevenueReportResponse(
     int PaidOrderCount,
     IReadOnlyCollection<RevenuePeriodResponse> Periods);
 
+/// <summary>Filters the gross-profit report by the payment date range.</summary>
+public sealed record GrossProfitReportQuery(
+    DateOnly? FromDate = null,
+    DateOnly? ToDate = null);
+
+/// <summary>Gross profit calculated only for paid orders with complete cost snapshots.</summary>
+public sealed record GrossProfitReportResponse(
+    DateOnly FromDate,
+    DateOnly ToDate,
+    decimal NetSales,
+    decimal CostOfGoodsSold,
+    decimal GrossProfit,
+    int IncludedPaidOrderCount,
+    int ExcludedPaidOrderCount);
+
 /// <summary>Bộ lọc danh sách sản phẩm bán chạy.</summary>
 public sealed record TopSellingProductsQuery(
     DateOnly? FromDate = null,
@@ -55,3 +70,27 @@ public sealed record InventoryReportItemResponse(
     decimal AvailableQuantity,
     decimal MinStockAlert,
     bool IsLowStock);
+
+/// <summary>Filters order and payment summaries by order/payment date.</summary>
+public sealed record SalesBreakdownQuery(
+    DateOnly? FromDate = null,
+    DateOnly? ToDate = null);
+
+/// <summary>Summarizes orders grouped by their current status.</summary>
+public sealed record OrderStatusSummaryResponse(
+    string Status,
+    int OrderCount,
+    decimal TotalAmount);
+
+/// <summary>Summarizes paid payments grouped by payment method.</summary>
+public sealed record PaymentMethodSummaryResponse(
+    string PaymentMethod,
+    int PaymentCount,
+    decimal TotalAmount);
+
+/// <summary>Order status and paid payment-method summaries for a date range.</summary>
+public sealed record SalesBreakdownResponse(
+    DateOnly FromDate,
+    DateOnly ToDate,
+    IReadOnlyCollection<OrderStatusSummaryResponse> OrdersByStatus,
+    IReadOnlyCollection<PaymentMethodSummaryResponse> PaidPaymentsByMethod);
