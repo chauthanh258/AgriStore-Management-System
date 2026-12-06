@@ -195,6 +195,41 @@ public sealed class OrderPaymentReportApiTests
     }
 
     [Fact]
+    public async Task RefundedPayment_AllowsCancellationAndRestoresStock()
+    {
+        using var factory = new ApiTestFactory();
+        using var client = factory.CreateClient();
+        var sale = await factory.SeedSaleAsync(quantity: 10);
+        var order = await CreatePosOrderAsync(client, sale, quantity: 2);
+
+        var paymentResponse = await client.PostAsJsonAsync(
+            $"/api/orders/{order.Id}/payment",
+            new CreatePaymentRequest("Cash", null, null));
+        Assert.Equal(HttpStatusCode.Created, paymentResponse.StatusCode);
+
+        var refundResponse = await client.PatchAsJsonAsync(
+            $"/api/orders/{order.Id}/payment/status",
+            new UpdatePaymentStatusRequest("Refunded", null));
+        Assert.Equal(HttpStatusCode.OK, refundResponse.StatusCode);
+        var refundedPayment = await refundResponse.Content.ReadFromJsonAsync<PaymentResponse>();
+        Assert.NotNull(refundedPayment);
+        Assert.Equal("Refunded", refundedPayment.Status);
+
+        var cancelResponse = await client.PatchAsJsonAsync(
+            $"/api/orders/{order.Id}/status",
+            new UpdateOrderStatusRequest("Cancelled"));
+        Assert.Equal(HttpStatusCode.OK, cancelResponse.StatusCode);
+        var cancelledOrder = await cancelResponse.Content.ReadFromJsonAsync<OrderResponse>();
+        Assert.NotNull(cancelledOrder);
+        Assert.Equal("Cancelled", cancelledOrder.Status);
+        Assert.Equal(10m, await factory.GetInventoryQuantityAsync(sale));
+        var paymentAfterCancellation = await client.GetFromJsonAsync<PaymentResponse>(
+            $"/api/orders/{order.Id}/payment");
+        Assert.NotNull(paymentAfterCancellation);
+        Assert.Equal("Refunded", paymentAfterCancellation.Status);
+    }
+
+    [Fact]
     public async Task FailedPayment_IsExcludedFromRevenueAndTopSellingReports()
     {
         using var factory = new ApiTestFactory();

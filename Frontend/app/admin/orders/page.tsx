@@ -11,6 +11,7 @@ import {
 } from "../../../components/admin/admin-ui";
 import { statusTone } from "../../../components/admin/resource-page";
 import { customers, orders } from "../../../data/admin-mock";
+import { getApiErrorMessage } from "../../../lib/axios/errors";
 import { formatCurrency } from "../../../lib/formatters";
 import {
   createDelivery,
@@ -74,9 +75,11 @@ export default function OrdersPage() {
   const [paymentLoading, setPaymentLoading] = useState(!useMock);
   const [paymentLoadError, setPaymentLoadError] = useState(false);
   const [payment, setPayment] = useState<Payment | null>(null);
+  const [mockPayments, setMockPayments] = useState<Record<string, Payment>>({});
   const [deliveryLoading, setDeliveryLoading] = useState(!useMock);
   const [deliveryLoadError, setDeliveryLoadError] = useState(false);
   const [delivery, setDelivery] = useState<Delivery | null>(null);
+  const [detailPanel, setDetailPanel] = useState<"payment" | "delivery">("payment");
   const [paymentMethod, setPaymentMethod] = useState("Cash");
   const [trackingCode, setTrackingCode] = useState("");
   const [shipperName, setShipperName] = useState("");
@@ -177,14 +180,25 @@ export default function OrdersPage() {
 
   function openOrder(orderId: string) {
     setDeepLinkOrder(null);
-    setPayment(null);
+    setPayment(useMock ? mockPayments[orderId] ?? null : null);
     setDelivery(null);
     setDetailError("");
+    setDetailPanel("payment");
+    setTrackingCode("");
+    setShipperName("");
+    setShipperPhone("");
     setPaymentLoading(!useMock);
     setPaymentLoadError(false);
     setDeliveryLoading(!useMock);
     setDeliveryLoadError(false);
     setSelectedId(orderId);
+  }
+
+  function updateCurrentPayment(updatedPayment: Payment) {
+    setPayment(updatedPayment);
+    if (useMock) {
+      setMockPayments((current) => ({ ...current, [updatedPayment.orderId]: updatedPayment }));
+    }
   }
 
   function replaceOrder(updatedOrder: Order) {
@@ -217,7 +231,7 @@ export default function OrdersPage() {
         : await updateOrderStatus(selectedOrder.id, { status });
       replaceOrder(updatedOrder);
       if (status === "Cancelled" && payment?.status === "Pending") {
-        setPayment({ ...payment, status: "Failed" });
+        updateCurrentPayment({ ...payment, status: "Failed" });
       }
     } catch (saveError: unknown) {
       setDetailError(saveError instanceof Error ? saveError.message : "Không thể cập nhật trạng thái đơn hàng.");
@@ -243,7 +257,7 @@ export default function OrdersPage() {
             notes: useMock ? "Giao dịch mô phỏng" : null
           }
         : await createPayment(selectedOrder.id, { paymentMethod: selectedPaymentMethod });
-      setPayment(result);
+      updateCurrentPayment(result);
     } catch (saveError: unknown) {
       setDetailError(saveError instanceof Error ? saveError.message : "Không thể tạo thanh toán.");
     } finally {
@@ -259,12 +273,21 @@ export default function OrdersPage() {
       const result = useMock
         ? { ...payment, status }
         : await updatePaymentStatus(selectedOrder.id, { status });
-      setPayment(result);
+      updateCurrentPayment(result);
     } catch (saveError: unknown) {
-      setDetailError(saveError instanceof Error ? saveError.message : "Không thể cập nhật thanh toán.");
+      setDetailError(getApiErrorMessage(saveError));
     } finally {
       setSaving(false);
     }
+  }
+
+  function confirmRefund() {
+    if (!selectedOrder || !payment || payment.status !== "Paid" ||
+        !["Pending", "Confirmed"].includes(selectedOrder.status)) return;
+    if (!window.confirm(
+      `Xác nhận đã hoàn đủ ${formatCurrency(payment.amount)} cho khách hàng của đơn ${selectedOrder.code}?\n\nHệ thống chỉ ghi nhận trạng thái, không tự chuyển tiền.`
+    )) return;
+    void changePaymentStatus("Refunded");
   }
 
   async function saveDelivery() {
@@ -310,7 +333,7 @@ export default function OrdersPage() {
           : selectedOrder.status;
       replaceOrder({ ...selectedOrder, status: orderStatus });
       if (useMock && status === "Delivered" && payment?.paymentMethod === "CashOnDelivery" && payment.status === "Pending") {
-        setPayment({ ...payment, status: "Paid", paidAt: new Date().toISOString() });
+        updateCurrentPayment({ ...payment, status: "Paid", paidAt: new Date().toISOString() });
       }
     } catch (saveError: unknown) {
       setDetailError(saveError instanceof Error ? saveError.message : "Không thể cập nhật giao hàng.");
@@ -400,8 +423,8 @@ export default function OrdersPage() {
         <AdminModal
           title={`Đơn hàng ${selectedOrder.code}`}
           description="Chi tiết đơn, trạng thái thanh toán và thông tin vận đơn."
-          onClose={() => setSelectedId(null)}
-          footer={<button className="rounded-lg bg-[#006948] px-4 py-2 text-xs font-bold text-white" onClick={() => setSelectedId(null)}>Đóng</button>}
+          onClose={() => { if (!saving) setSelectedId(null); }}
+          footer={<button disabled={saving} className="rounded-lg bg-[#006948] px-4 py-2 text-xs font-bold text-white disabled:opacity-50" onClick={() => setSelectedId(null)}>Đóng</button>}
         >
           <div className="space-y-3 text-xs">
             {detailError && <div role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-red-700">{detailError}</div>}
@@ -433,7 +456,7 @@ export default function OrdersPage() {
                 </div>
               ) : null}
               {payment?.status === "Paid" && orderStatusActions[selectedOrder.status]?.some(({ status }) => status === "Cancelled") && (
-                <p className="text-amber-700">Cần hoàn tiền trước khi hủy đơn đã thanh toán.</p>
+                <p className="text-amber-700">Cần hoàn tiền thủ công và ghi nhận trong mục Thanh toán trước khi hủy đơn.</p>
               )}
               {paymentLoadError && orderStatusActions[selectedOrder.status]?.some(({ status }) => status === "Cancelled") && (
                 <p className="text-amber-700">Không thể kiểm tra thanh toán nên tạm khóa thao tác hủy đơn.</p>
@@ -447,13 +470,28 @@ export default function OrdersPage() {
             ))}
             <div className="flex justify-between border-t pt-3 text-base"><b>Tổng cộng</b><b className="text-[#006948]">{formatCurrency(selectedOrder.totalAmount)}</b></div>
 
-            <div className="grid grid-cols-2 gap-2 border-b pt-2">
-              <a href="#payment-panel" className="rounded-lg bg-[#eff7ed] px-3 py-2 text-center font-semibold text-[#006948]">Thanh toán</a>
-              <a href="#delivery-panel" className="rounded-lg bg-[#eff7ed] px-3 py-2 text-center font-semibold text-[#006948]">Giao hàng</a>
+            <div aria-label="Thông tin đơn hàng" className="grid grid-cols-2 gap-2 border-b pt-2">
+              <button
+                type="button"
+                aria-pressed={detailPanel === "payment"}
+                onClick={() => setDetailPanel("payment")}
+                className={`rounded-lg px-3 py-2 text-center font-semibold focus:outline-none focus:ring-2 focus:ring-[#9bd2b9] ${detailPanel === "payment" ? "bg-[#006948] text-white" : "bg-[#eff7ed] text-[#006948]"}`}
+              >
+                Thanh toán
+              </button>
+              <button
+                type="button"
+                aria-pressed={detailPanel === "delivery"}
+                onClick={() => setDetailPanel("delivery")}
+                className={`rounded-lg px-3 py-2 text-center font-semibold focus:outline-none focus:ring-2 focus:ring-[#9bd2b9] ${detailPanel === "delivery" ? "bg-[#006948] text-white" : "bg-[#eff7ed] text-[#006948]"}`}
+              >
+                Giao hàng
+              </button>
             </div>
 
+            {detailPanel === "payment" ? (
             <section id="payment-panel" className="space-y-3 rounded-lg border border-[#e7eee4] p-3">
-              <div className="flex items-center justify-between"><h3 className="font-bold">Thanh toán</h3>{payment && <StatusBadge tone={statusTone(payment.status)}>{payment.status}</StatusBadge>}</div>
+              <div className="flex items-center justify-between"><h3 className="font-bold">Thanh toán</h3>{payment && <StatusBadge tone={statusTone(payment.status)}>{payment.status === "Refunded" ? "Đã hoàn tiền" : payment.status}</StatusBadge>}</div>
               {paymentLoading ? (
                 <p className="text-[#66736a]">Đang tải thông tin thanh toán...</p>
               ) : paymentLoadError ? (
@@ -461,6 +499,12 @@ export default function OrdersPage() {
               ) : payment ? (
                 <>
                   <p>{payment.paymentMethod} · {formatCurrency(payment.amount)}</p>
+                  {payment.status === "Paid" && ["Pending", "Confirmed"].includes(selectedOrder.status) && (
+                    <div className="space-y-2">
+                      <p className="text-amber-700">Chỉ ghi nhận sau khi đã hoàn đủ tiền cho khách. Hệ thống không tự chuyển tiền.</p>
+                      <button type="button" disabled={saving} onClick={confirmRefund} className="rounded-lg border border-amber-300 px-3 py-2 font-semibold text-amber-800 disabled:opacity-50">Ghi nhận đã hoàn tiền</button>
+                    </div>
+                  )}
                   {payment.status === "Pending" && !["Cancelled", "Completed"].includes(selectedOrder.status) && payment.paymentMethod !== "CashOnDelivery" && (
                     <button disabled={saving} onClick={() => changePaymentStatus("Paid")} className="rounded-lg bg-[#006948] px-3 py-2 font-semibold text-white disabled:opacity-50">Xác nhận đã thanh toán</button>
                   )}
@@ -486,7 +530,7 @@ export default function OrdersPage() {
                 )
               )}
             </section>
-
+            ) : (
             <section id="delivery-panel" className="space-y-3 rounded-lg border border-[#e7eee4] p-3">
               <div className="flex items-center justify-between"><h3 className="font-bold">Giao hàng</h3>{delivery && <StatusBadge tone={statusTone(delivery.status)}>{delivery.status}</StatusBadge>}</div>
               {deliveryLoading ? (
@@ -505,20 +549,22 @@ export default function OrdersPage() {
                   )}
                   {delivery.status === "Failed" && <button disabled={saving} onClick={() => changeDeliveryStatus("Shipped")} className="rounded-lg border px-3 py-2 font-semibold disabled:opacity-50">Giao lại</button>}
                 </>
+              ) : !isOnlineOrder ? (
+                <p className="text-[#66736a]">Đơn POS không có thông tin giao hàng để tạo vận đơn.</p>
+              ) : selectedOrder.status !== "Confirmed" ? (
+                <p className="text-amber-700">Chỉ tạo vận đơn khi đơn hàng đã được xác nhận.</p>
               ) : (
                 <>
-                  {!isOnlineOrder
-                    ? <p className="text-[#66736a]">Đơn POS không có thông tin giao hàng để tạo vận đơn.</p>
-                    : selectedOrder.status !== "Confirmed" && <p className="text-amber-700">Chỉ tạo vận đơn khi đơn hàng đã được xác nhận.</p>}
                   <div className="grid gap-2 sm:grid-cols-3">
-                    <input className="rounded-lg border p-2" placeholder="Mã vận đơn" value={trackingCode} onChange={(event) => setTrackingCode(event.target.value)} />
-                    <input className="rounded-lg border p-2" placeholder="Tên shipper" value={shipperName} onChange={(event) => setShipperName(event.target.value)} />
-                    <input className="rounded-lg border p-2" placeholder="SĐT shipper" value={shipperPhone} onChange={(event) => setShipperPhone(event.target.value)} />
+                    <input aria-label="Mã vận đơn" className="rounded-lg border p-2" placeholder="Mã vận đơn" value={trackingCode} onChange={(event) => setTrackingCode(event.target.value)} />
+                    <input aria-label="Tên shipper" className="rounded-lg border p-2" placeholder="Tên shipper" value={shipperName} onChange={(event) => setShipperName(event.target.value)} />
+                    <input aria-label="SĐT shipper" className="rounded-lg border p-2" placeholder="SĐT shipper" value={shipperPhone} onChange={(event) => setShipperPhone(event.target.value)} />
                   </div>
-                  <button disabled={saving || !isOnlineOrder || selectedOrder.status !== "Confirmed"} onClick={saveDelivery} className="rounded-lg bg-[#006948] px-3 py-2 font-semibold text-white disabled:opacity-50">Tạo vận đơn</button>
+                  <button disabled={saving} onClick={saveDelivery} className="rounded-lg bg-[#006948] px-3 py-2 font-semibold text-white disabled:opacity-50">Tạo vận đơn</button>
                 </>
               )}
             </section>
+            )}
           </div>
         </AdminModal>
       )}
