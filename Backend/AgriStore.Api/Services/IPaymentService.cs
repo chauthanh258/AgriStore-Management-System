@@ -13,4 +13,8 @@ public interface IPaymentService
         Guid orderId,
         UpdatePaymentStatusRequest request,
         CancellationToken cancellationToken);
+    Task<PaymentResponse?> UpdateMethodAsync(
+        Guid orderId,
+        UpdatePaymentMethodRequest request,
+        CancellationToken cancellationToken);
 }

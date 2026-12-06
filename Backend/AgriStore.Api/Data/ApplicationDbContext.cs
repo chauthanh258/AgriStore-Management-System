@@ -27,6 +27,7 @@ public class ApplicationDbContext : IdentityDbContext<
     public DbSet<PurchaseOrder> PurchaseOrders => Set<PurchaseOrder>();
     public DbSet<PurchaseOrderDetail> PurchaseOrderDetails => Set<PurchaseOrderDetail>();
     public DbSet<Customer> Customers => Set<Customer>();
+    public DbSet<LoyaltyPointTransaction> LoyaltyPointTransactions => Set<LoyaltyPointTransaction>();
     public DbSet<Address> Addresses => Set<Address>();
     public DbSet<Order> Orders => Set<Order>();
     public DbSet<OrderDetail> OrderDetails => Set<OrderDetail>();
@@ -266,6 +267,7 @@ public class ApplicationDbContext : IdentityDbContext<
             entity.Property(item => item.FullName).HasMaxLength(200).IsRequired();
             entity.Property(item => item.Phone).HasMaxLength(30).IsRequired();
             entity.Property(item => item.Email).HasMaxLength(256);
+            entity.Property(item => item.Segment).HasMaxLength(100);
             entity.HasIndex(item => item.Phone).IsUnique();
             entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(item => item.UserId).OnDelete(DeleteBehavior.SetNull);
         });
@@ -309,10 +311,25 @@ public class ApplicationDbContext : IdentityDbContext<
             entity.HasKey(item => item.Id);
             entity.Property(item => item.Quantity).HasPrecision(18, 3);
             entity.Property(item => item.UnitPrice).HasPrecision(18, 2);
+            entity.Property(item => item.UnitCostSnapshot).HasPrecision(18, 2);
             entity.Property(item => item.Discount).HasPrecision(18, 2);
             entity.Property(item => item.TotalPrice).HasPrecision(18, 2);
             entity.HasOne<Order>().WithMany().HasForeignKey(item => item.OrderId).OnDelete(DeleteBehavior.Cascade);
             entity.HasOne<Product>().WithMany().HasForeignKey(item => item.ProductId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<LoyaltyPointTransaction>(entity =>
+        {
+            entity.ToTable("LoyaltyPointTransactions", table =>
+            {
+                table.HasCheckConstraint("CK_LoyaltyPointTransactions_ChangePoints", "\"ChangePoints\" <> 0");
+                table.HasCheckConstraint("CK_LoyaltyPointTransactions_BalanceAfter", "\"BalanceAfter\" >= 0");
+            });
+            entity.HasKey(item => item.Id);
+            entity.Property(item => item.Reason).HasMaxLength(500).IsRequired();
+            entity.HasIndex(item => new { item.CustomerId, item.CreatedAt, item.Id });
+            entity.HasOne<Customer>().WithMany().HasForeignKey(item => item.CustomerId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<ApplicationUser>().WithMany().HasForeignKey(item => item.CreatedBy).OnDelete(DeleteBehavior.SetNull);
         });
 
         builder.Entity<Payment>(entity =>

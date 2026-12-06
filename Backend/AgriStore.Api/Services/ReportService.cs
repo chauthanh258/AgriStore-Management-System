@@ -97,6 +97,58 @@ public sealed class ReportService(ApplicationDbContext dbContext) : IReportServi
             periods);
     }
 
+    public async Task<GrossProfitReportResponse> GetGrossProfitAsync(
+        GrossProfitReportQuery query,
+        CancellationToken cancellationToken)
+    {
+        var (fromDate, toDate, fromUtc, toExclusiveUtc) = ResolveDateRange(
+            query.FromDate,
+            query.ToDate);
+
+        var paidOrderLines =
+            from payment in dbContext.Payments.AsNoTracking()
+            join order in dbContext.Orders.AsNoTracking()
+                on payment.OrderId equals order.Id
+            join detail in dbContext.OrderDetails.AsNoTracking()
+                on order.Id equals detail.OrderId
+            where payment.Status == "Paid" &&
+                  order.Status != "Cancelled" &&
+                  payment.PaidAt >= fromUtc &&
+                  payment.PaidAt < toExclusiveUtc
+            group detail by new
+            {
+                order.Id,
+                order.SubTotal,
+                order.DiscountAmount
+            }
+            into orderLines
+            select new
+            {
+                NetSales = orderLines.Key.SubTotal - orderLines.Key.DiscountAmount,
+                CostOfGoodsSold = orderLines.Sum(
+                    detail => detail.Quantity * (detail.UnitCostSnapshot ?? 0m)),
+                HasMissingCostSnapshot = orderLines.Any(
+                    detail => detail.UnitCostSnapshot == null)
+            };
+
+        var orderProfit = await paidOrderLines.ToListAsync(cancellationToken);
+        var completeOrders = orderProfit
+            .Where(item => !item.HasMissingCostSnapshot)
+            .ToList();
+
+        var netSales = completeOrders.Sum(item => item.NetSales);
+        var costOfGoodsSold = completeOrders.Sum(item => item.CostOfGoodsSold);
+
+        return new GrossProfitReportResponse(
+            fromDate,
+            toDate,
+            netSales,
+            costOfGoodsSold,
+            netSales - costOfGoodsSold,
+            completeOrders.Count,
+            orderProfit.Count - completeOrders.Count);
+    }
+
     public async Task<IReadOnlyCollection<TopSellingProductResponse>> GetTopSellingProductsAsync(
         TopSellingProductsQuery query,
         CancellationToken cancellationToken)
@@ -164,6 +216,60 @@ public sealed class ReportService(ApplicationDbContext dbContext) : IReportServi
                 product.MinStockAlert,
                 inventory.Quantity - inventory.ReservedQuantity <= product.MinStockAlert))
             .ToListAsync(cancellationToken);
+    }
+
+    public async Task<SalesBreakdownResponse> GetSalesBreakdownAsync(
+        SalesBreakdownQuery query,
+        CancellationToken cancellationToken)
+    {
+        var (fromDate, toDate, fromUtc, toExclusiveUtc) = ResolveDateRange(
+            query.FromDate,
+            query.ToDate);
+
+        var orderStatusTotals = await dbContext.Orders
+            .AsNoTracking()
+            .Where(order => order.OrderDate >= fromUtc && order.OrderDate < toExclusiveUtc)
+            .GroupBy(order => order.Status)
+            .Select(group => new
+            {
+                Status = group.Key,
+                OrderCount = group.Count(),
+                TotalAmount = group.Sum(order => order.TotalAmount)
+            })
+            .OrderBy(item => item.Status)
+            .ToListAsync(cancellationToken);
+
+        var paymentMethodTotals = await dbContext.Payments
+            .AsNoTracking()
+            .Where(payment =>
+                payment.Status == "Paid" &&
+                payment.PaidAt >= fromUtc &&
+                payment.PaidAt < toExclusiveUtc)
+            .GroupBy(payment => payment.PaymentMethod)
+            .Select(group => new
+            {
+                PaymentMethod = group.Key,
+                PaymentCount = group.Count(),
+                TotalAmount = group.Sum(payment => payment.Amount)
+            })
+            .OrderBy(item => item.PaymentMethod)
+            .ToListAsync(cancellationToken);
+
+        return new SalesBreakdownResponse(
+            fromDate,
+            toDate,
+            orderStatusTotals
+                .Select(item => new OrderStatusSummaryResponse(
+                    item.Status,
+                    item.OrderCount,
+                    item.TotalAmount))
+                .ToList(),
+            paymentMethodTotals
+                .Select(item => new PaymentMethodSummaryResponse(
+                    item.PaymentMethod,
+                    item.PaymentCount,
+                    item.TotalAmount))
+                .ToList());
     }
 
     private static (DateOnly FromDate, DateOnly ToDate, DateTime FromUtc, DateTime ToExclusiveUtc)

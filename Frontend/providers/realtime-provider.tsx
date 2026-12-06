@@ -43,6 +43,7 @@ function getApiBaseUrl() {
 export function RealtimeProvider({ children }: { children: ReactNode }) {
   const { session } = useAuth();
   const accessToken = session?.accessToken;
+  const accessTokenRef = useRef(accessToken);
   const isEligible = !useMock && Boolean(accessToken) && !session?.mustChangePassword;
   const [status, setStatus] = useState<ConnectionStatus>("disconnected");
   const [error, setError] = useState<string | null>(null);
@@ -63,15 +64,19 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!isEligible || !accessToken) return;
+    accessTokenRef.current = accessToken;
+  }, [accessToken]);
+
+  useEffect(() => {
+    if (!isEligible || !accessTokenRef.current) return;
 
     let active = true;
     const connection = new HubConnectionBuilder()
       .withUrl(`${getApiBaseUrl()}/hubs/live-events`, {
-        accessTokenFactory: () => accessToken
+        accessTokenFactory: () => accessTokenRef.current ?? ""
       })
       .withAutomaticReconnect()
-      .configureLogging(LogLevel.Warning)
+      .configureLogging(LogLevel.None)
       .build();
 
     for (const eventName of realtimeEvents) {
@@ -96,29 +101,31 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       setError(cause?.message ?? null);
     });
 
-    void Promise.resolve()
-      .then(() => {
-        if (!active) return;
-        setStatus("connecting");
-        setError(null);
-        return connection.start();
-      })
-      .then(() => {
-        if (active && connection.state === HubConnectionState.Connected) {
-          setStatus("connected");
-        }
-      })
-      .catch((cause: unknown) => {
-        if (!active) return;
-        setStatus("disconnected");
-        setError(cause instanceof Error ? cause.message : "Không thể kết nối realtime.");
-      });
+    const startTimer = window.setTimeout(() => {
+      if (!active) return;
+      setStatus("connecting");
+      setError(null);
+      void connection.start()
+        .then(() => {
+          if (active && connection.state === HubConnectionState.Connected) {
+            setStatus("connected");
+          }
+        })
+        .catch((cause: unknown) => {
+          if (!active) return;
+          setStatus("disconnected");
+          setError(cause instanceof Error ? cause.message : "Không thể kết nối realtime.");
+        });
+    }, 0);
 
     return () => {
       active = false;
-      void connection.stop();
+      window.clearTimeout(startTimer);
+      if (connection.state !== HubConnectionState.Disconnected) {
+        void connection.stop();
+      }
     };
-  }, [accessToken, isEligible]);
+  }, [isEligible, session?.userId]);
 
   const value = useMemo(
     () => ({

@@ -25,3 +25,8 @@ export async function updatePaymentStatus(orderId: string, request: { status: st
   const response = await apiClient.patch<Payment>(`/api/orders/${orderId}/payment/status`, request);
   return response.data;
 }
+
+export async function updatePaymentMethod(orderId: string, paymentMethod: string) {
+  const response = await apiClient.patch<Payment>(`/api/orders/${orderId}/payment/method`, { paymentMethod });
+  return response.data;
+}

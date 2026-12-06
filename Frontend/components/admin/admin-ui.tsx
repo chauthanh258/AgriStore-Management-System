@@ -7,13 +7,15 @@ export function IconButton({
   children,
   tone = "default",
   onClick,
-  type = "button"
+  type = "button",
+  disabled = false
 }: {
   label: string;
   children: ReactNode;
   tone?: "default" | "danger";
   onClick?: () => void;
   type?: "button" | "submit";
+  disabled?: boolean;
 }) {
   return (
     <button
@@ -21,7 +23,8 @@ export function IconButton({
       title={label}
       type={type}
       onClick={onClick}
-      className={`rounded-lg border px-2.5 py-1.5 text-xs transition focus:outline-none focus:ring-2 focus:ring-[#9bd2b9] ${
+      disabled={disabled}
+      className={`rounded-lg border px-2.5 py-1.5 text-xs transition focus:outline-none focus:ring-2 focus:ring-[#9bd2b9] disabled:cursor-not-allowed disabled:opacity-50 ${
         tone === "danger"
           ? "border-red-100 text-red-600 hover:bg-red-50"
           : "border-[#dfe8dd] text-[#006948] hover:bg-[#eff7ed]"

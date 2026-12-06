@@ -1,5 +1,4 @@
-Danh sách 26 bảng chính
-`Coupons` hiện chưa có controller API tương ứng.
+Danh sách 27 bảng chính
 
 `ShippingMethods`, `Notifications` và `AuditLogs` đã có API tương ứng.
 `AuditLogs` chỉ hỗ trợ tra cứu; Notification được giới hạn theo chủ sở hữu
@@ -125,11 +124,19 @@ Chi tiết các bảng quan trọng (cột chính)
 
     Id, UserId (FK nullable – nếu khách có tài khoản)
     FullName, Phone, Email
-    Gender, DateOfBirth, LoyaltyPoints
+    Gender, DateOfBirth, LoyaltyPoints, Segment (nhãn thủ công, tối đa 100 ký tự)
     Notes
     Phone duy nhất; xóa User đặt UserId thành null.
 
-17. Addresses
+17. LoyaltyPointTransactions
+
+    Id, CustomerId (FK → Customers.Id), CreatedBy (FK nullable → Users.Id)
+    ChangePoints (số thay đổi có dấu), BalanceAfter, Reason, CreatedAt
+    Không cho phép số điểm bằng 0 hoặc số dư sau điều chỉnh âm.
+    Số dư dương đã có được ghi nhận một lần là số dư mở đầu khi nâng cấp schema.
+    Lịch sử không cho xóa Customer đã có giao dịch điểm.
+
+18. Addresses
 
     Id, CustomerId (FK → Customers.Id)
     ReceiverName, Phone
@@ -137,7 +144,7 @@ Chi tiết các bảng quan trọng (cột chính)
     IsDefault
     Địa chỉ luôn thuộc một Customer; xóa Customer sẽ xóa địa chỉ.
 
-18. Orders
+19. Orders
 
     Id, Code, CustomerId (FK nullable), UserId (FK nullable)
     WarehouseId (nullable; hiện là cột không cấu hình FK trong model)
@@ -149,13 +156,15 @@ Chi tiết các bảng quan trọng (cột chính)
     Code duy nhất; xóa Customer/User/Address/ShippingMethod/Coupon đặt FK
     tương ứng thành null.
 
-19. OrderDetails
+20. OrderDetails
 
     Id, OrderId (FK), ProductId (FK)
-    Quantity, UnitPrice, Discount, TotalPrice
+    Quantity, UnitPrice, UnitCostSnapshot (nullable), Discount, TotalPrice
+    Snapshot giá vốn được ghi nhận cho đơn mới; đơn cũ không backfill giá vốn
+    hiện tại vì không phản ánh chính xác dữ liệu lịch sử.
     Xóa Order sẽ xóa detail; Product đang được tham chiếu không thể xóa vật lý.
 
-20. Payments
+21. Payments
 
     Id, OrderId (FK)
     PaymentMethod (string; API hiện nhận Cash, BankTransfer, CashOnDelivery)
@@ -163,20 +172,20 @@ Chi tiết các bảng quan trọng (cột chính)
     PaidAt, Notes
     Mỗi Order tối đa một Payment; xóa Order sẽ xóa Payment.
 
-21. ShippingMethods
+22. ShippingMethods
 
     Id, Name, Description, Fee, EstimatedDays
     IsActive
     Name duy nhất.
 
-22. Deliveries
+23. Deliveries
 
     Id, OrderId (FK)
     TrackingCode, ShipperName, ShipperPhone
     Status, ShippedAt, DeliveredAt, Notes
     Mỗi Order tối đa một Delivery; xóa Order sẽ xóa Delivery.
 
-23. Coupons
+24. Coupons
 
     Id, Code, Description
     DiscountType (Percent / Fixed), DiscountValue
@@ -185,7 +194,7 @@ Chi tiết các bảng quan trọng (cột chính)
     IsActive
     Code duy nhất.
 
-24. ProductReviews
+25. ProductReviews
 
     Id, ProductId (FK), CustomerId (FK)
     Rating (1-5), Comment, IsApproved
@@ -193,14 +202,14 @@ Chi tiết các bảng quan trọng (cột chính)
     Mỗi customer chỉ có một review cho mỗi product; Rating giới hạn 1–5;
     xóa Product hoặc Customer sẽ xóa review.
 
-25. Notifications
+26. Notifications
 
     Id, UserId (FK)
     Title, Content, Type, ActionUrl (đường dẫn nội bộ tùy chọn)
     IsRead, CreatedAt
     Xóa User sẽ xóa notification.
 
-26. AuditLogs
+27. AuditLogs
 
     Id, UserId, Action, TableName, RecordId
     OldValue, NewValue, IpAddress, CreatedAt

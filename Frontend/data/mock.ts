@@ -26,5 +26,5 @@ export const products: Product[] = [
 ];
 
 const address: Address = { id: "address-home", receiverName: "Nguyễn Thị Mai Anh", phone: "0988 123 456", province: "TP. Hồ Chí Minh", district: "Quận 3", ward: "Phường Võ Thị Sáu", detailAddress: "128 Nguyễn Đình Chiểu", isDefault: true };
-export const customer: Customer = { id: "customer-demo", fullName: "Nguyễn Thị Mai Anh", phone: "0988 123 456", email: "nguyen.maianh@example.com", gender: "Nữ", dateOfBirth: "1994-05-15", loyaltyPoints: 1250, notes: "Ưu tiên rau củ tươi và trái cây theo mùa.", addresses: [address] };
+export const customer: Customer = { id: "customer-demo", fullName: "Nguyễn Thị Mai Anh", phone: "0988 123 456", email: "nguyen.maianh@example.com", gender: "Nữ", dateOfBirth: "1994-05-15", loyaltyPoints: 1250, notes: "Ưu tiên rau củ tươi và trái cây theo mùa.", segment: null, addresses: [address] };
 export const orders: Order[] = [];
