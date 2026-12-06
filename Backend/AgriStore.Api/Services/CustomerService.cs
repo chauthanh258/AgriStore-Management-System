@@ -2,6 +2,7 @@ using AgriStore.Api.Data;
 using AgriStore.Api.Domain.Entities;
 using AgriStore.Api.DTOs.Customers;
 using Microsoft.EntityFrameworkCore;
+using System.Data;
 
 namespace AgriStore.Api.Services;
 
@@ -59,7 +60,7 @@ public sealed class CustomerService(ApplicationDbContext dbContext) : ICustomerS
                 addressGroups.GetValueOrDefault(customer.Id, [])))
             .ToList();
 
-        var totalPages = (int)Math.Ceiling(totalCount / (double)pageSize);
+        var totalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)pageSize));
 
         return new CustomerListResponse(
             items,
@@ -189,6 +190,7 @@ public sealed class CustomerService(ApplicationDbContext dbContext) : ICustomerS
             Gender = CleanText(request.Gender),
             DateOfBirth = request.DateOfBirth?.ToUniversalTime(),
             Notes = CleanText(request.Notes),
+            Segment = CleanText(request.Segment),
             LoyaltyPoints = 0
         };
 
@@ -245,12 +247,142 @@ public sealed class CustomerService(ApplicationDbContext dbContext) : ICustomerS
         customer.Gender = CleanText(request.Gender);
         customer.DateOfBirth = request.DateOfBirth?.ToUniversalTime();
         customer.Notes = CleanText(request.Notes);
+        customer.Segment = CleanText(request.Segment);
 
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
         var addresses = await GetAddressesAsync(id, cancellationToken);
         return MapCustomer(customer, addresses);
+    }
+
+    public async Task<LoyaltyPointTransactionListResponse?> GetLoyaltyPointTransactionsAsync(
+        Guid customerId,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
+        var customerExists = await dbContext.Customers
+            .AsNoTracking()
+            .AnyAsync(customer => customer.Id == customerId, cancellationToken);
+
+        if (!customerExists)
+        {
+            return null;
+        }
+
+        page = Math.Max(page, 1);
+        pageSize = Math.Clamp(pageSize, 1, MaxPageSize);
+        var transactions = dbContext.LoyaltyPointTransactions
+            .AsNoTracking()
+            .Where(item => item.CustomerId == customerId);
+        var totalCount = await transactions.CountAsync(cancellationToken);
+        var items = await transactions
+            .OrderByDescending(item => item.CreatedAt)
+            .ThenByDescending(item => item.Id)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(item => new LoyaltyPointTransactionResponse(
+                item.Id,
+                item.ChangePoints,
+                item.BalanceAfter,
+                item.Reason,
+                new DateTimeOffset(DateTime.SpecifyKind(item.CreatedAt, DateTimeKind.Utc)),
+                item.CreatedBy))
+            .ToListAsync(cancellationToken);
+
+        return new LoyaltyPointTransactionListResponse(
+            items,
+            page,
+            pageSize,
+            totalCount,
+            Math.Max(1, (int)Math.Ceiling(totalCount / (double)pageSize)));
+    }
+
+    public async Task<LoyaltyPointTransactionResponse?> GetLoyaltyPointTransactionAsync(
+        Guid customerId,
+        Guid transactionId,
+        CancellationToken cancellationToken)
+    {
+        var item = await dbContext.LoyaltyPointTransactions
+            .AsNoTracking()
+            .SingleOrDefaultAsync(
+                transaction => transaction.Id == transactionId &&
+                               transaction.CustomerId == customerId,
+                cancellationToken);
+
+        return item is null
+            ? null
+            : new LoyaltyPointTransactionResponse(
+                item.Id,
+                item.ChangePoints,
+                item.BalanceAfter,
+                item.Reason,
+                new DateTimeOffset(DateTime.SpecifyKind(item.CreatedAt, DateTimeKind.Utc)),
+                item.CreatedBy);
+    }
+
+    public async Task<LoyaltyPointTransactionResponse?> AdjustLoyaltyPointsAsync(
+        Guid customerId,
+        AdjustLoyaltyPointsRequest request,
+        Guid? createdBy,
+        CancellationToken cancellationToken)
+    {
+        var reason = request.Reason.Trim();
+        if (request.ChangePoints == 0)
+        {
+            throw new ArgumentException("Số điểm điều chỉnh phải khác 0.");
+        }
+
+        if (reason.Length < 3 || reason.Length > 500)
+        {
+            throw new ArgumentException("Lý do điều chỉnh phải từ 3 đến 500 ký tự.");
+        }
+
+        await using var transaction = await dbContext.Database
+            .BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        var customer = await dbContext.Customers
+            .SingleOrDefaultAsync(item => item.Id == customerId, cancellationToken);
+
+        if (customer is null)
+        {
+            return null;
+        }
+
+        var balanceAfter = (long)customer.LoyaltyPoints + request.ChangePoints;
+        if (balanceAfter < 0)
+        {
+            throw new InvalidOperationException("Số dư điểm không thể nhỏ hơn 0.");
+        }
+
+        if (balanceAfter > int.MaxValue)
+        {
+            throw new ArgumentException("Số dư điểm vượt quá giới hạn cho phép.");
+        }
+
+        customer.LoyaltyPoints = (int)balanceAfter;
+        var pointTransaction = new LoyaltyPointTransaction
+        {
+            Id = Guid.NewGuid(),
+            CustomerId = customerId,
+            ChangePoints = request.ChangePoints,
+            BalanceAfter = customer.LoyaltyPoints,
+            Reason = reason,
+            CreatedBy = createdBy,
+            CreatedAt = DateTime.UtcNow
+        };
+        dbContext.LoyaltyPointTransactions.Add(pointTransaction);
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        return new LoyaltyPointTransactionResponse(
+            pointTransaction.Id,
+            pointTransaction.ChangePoints,
+            pointTransaction.BalanceAfter,
+            pointTransaction.Reason,
+            new DateTimeOffset(DateTime.SpecifyKind(pointTransaction.CreatedAt, DateTimeKind.Utc)),
+            pointTransaction.CreatedBy);
     }
 
     public async Task<bool> DeleteAsync(
@@ -273,6 +405,16 @@ public sealed class CustomerService(ApplicationDbContext dbContext) : ICustomerS
         {
             throw new InvalidOperationException(
                 "Không thể xóa khách hàng đã có đơn hàng.");
+        }
+
+        var hasPointHistory = await dbContext.LoyaltyPointTransactions
+            .AsNoTracking()
+            .AnyAsync(item => item.CustomerId == id, cancellationToken);
+
+        if (hasPointHistory)
+        {
+            throw new InvalidOperationException(
+                "Không thể xóa khách hàng đã có lịch sử điểm.");
         }
 
         dbContext.Customers.Remove(customer);
@@ -516,6 +658,7 @@ public sealed class CustomerService(ApplicationDbContext dbContext) : ICustomerS
             customer.DateOfBirth,
             customer.LoyaltyPoints,
             customer.Notes,
+            customer.Segment,
             addresses);
     }
 

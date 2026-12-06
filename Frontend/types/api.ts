@@ -163,12 +163,66 @@ export interface Customer {
   id: string;
   fullName: string;
   phone: string;
-  email: string;
+  email: string | null;
   gender: string | null;
   dateOfBirth: string | null;
   loyaltyPoints: number;
   notes: string | null;
+  segment: string | null;
   addresses: Address[];
+}
+
+export interface LoyaltyPointTransaction {
+  id: string;
+  changePoints: number;
+  balanceAfter: number;
+  reason: string;
+  createdAt: string;
+  createdBy: string | null;
+}
+
+export interface AdjustLoyaltyPointsRequest {
+  changePoints: number;
+  reason: string;
+}
+
+export interface GrossProfitReport {
+  fromDate: string;
+  toDate: string;
+  netSales: number;
+  costOfGoodsSold: number;
+  grossProfit: number;
+  includedPaidOrderCount: number;
+  excludedPaidOrderCount: number;
+}
+
+export interface Coupon {
+  id: string;
+  code: string;
+  description: string | null;
+  discountType: "Percent" | "Fixed";
+  discountValue: number;
+  minOrderAmount: number | null;
+  maxDiscount: number | null;
+  startDate: string;
+  endDate: string;
+  usageLimit: number | null;
+  usedCount: number;
+  isActive: boolean;
+  status: "Active" | "Scheduled" | "Expired" | "Exhausted" | "Inactive";
+}
+
+export interface CouponRequest {
+  code: string;
+  description: string | null;
+  discountType: "Percent" | "Fixed";
+  discountValue: number;
+  minOrderAmount: number | null;
+  maxDiscount: number | null;
+  startDate: string;
+  endDate: string;
+  usageLimit: number | null;
+  isActive: boolean;
 }
 
 export interface UpdateAccountProfileRequest {
@@ -230,13 +284,13 @@ export interface OrderDetail {
 export interface Order {
   id: string;
   code: string;
-  warehouseId: string;
-  customerId: string;
+  warehouseId: string | null;
+  customerId: string | null;
   userId: string | null;
   orderDate: string;
   status: string;
-  shippingAddressId: string;
-  shippingMethodId: string;
+  shippingAddressId: string | null;
+  shippingMethodId: string | null;
   subTotal: number;
   discountAmount: number;
   shippingFee: number;
@@ -424,6 +478,21 @@ export interface TopSellingProduct {
   productName: string;
   quantitySold: number;
   revenue: number;
+}
+
+export interface SalesBreakdown {
+  fromDate: string;
+  toDate: string;
+  ordersByStatus: Array<{
+    status: string;
+    orderCount: number;
+    totalAmount: number;
+  }>;
+  paidPaymentsByMethod: Array<{
+    paymentMethod: string;
+    paymentCount: number;
+    totalAmount: number;
+  }>;
 }
 
 export interface UserListQuery {

@@ -296,9 +296,9 @@ Mỗi màn hình 1/2–1 trang: ảnh + mô tả input/nút/validate (tối thi�
 
 2.3. THIẾT KẾ CƠ SỞ DỮ LIỆU
 2.3.1 Mô hình ERD
-[Chèn hình ERD từ draw.io/dbdiagram.io - 26 bảng chính]
+[Chèn hình ERD từ draw.io/dbdiagram.io - 27 bảng chính]
 2.3.2 Lược đồ cơ sở dữ liệu RDM.
-Các bảng chính (26 bảng):
+Các bảng chính (27 bảng):
 1. Roles (Id PK Guid, Name, NormalizedName, Description, CreatedAt, ConcurrencyStamp)
 2. Permissions (Code PK string, Name, Description, Module, Action)
 3. RolePermissions (RoleId FK, PermissionCode FK, PK composite)
@@ -314,17 +314,18 @@ Các bảng chính (26 bảng):
 13. StockTransactions (Id PK Guid, BatchId, ProductId FK, WarehouseId FK, TransactionType enum, Quantity delta, QuantityBefore, QuantityAfter, CountedQuantity, ReferenceType, ReferenceId, Notes, CreatedBy, CreatedAt)
 14. PurchaseOrders (Id PK Guid, Code unique, SupplierId FK, WarehouseId FK, OrderDate, ExpectedDate, Status, TotalAmount, Notes, CreatedBy)
 15. PurchaseOrderDetails (Id PK Guid, PurchaseOrderId FK, ProductId FK, Quantity, UnitPrice, TotalPrice, ReceivedQuantity)
-16. Customers (Id PK Guid, UserId FK nullable, FullName, Phone unique, Email, Gender, DateOfBirth, LoyaltyPoints, Notes)
-17. Addresses (Id PK Guid, CustomerId FK, ReceiverName, Phone, Province, District, Ward, DetailAddress, IsDefault)
-18. Orders (Id PK Guid, Code unique, CustomerId FK nullable, UserId FK nullable, WarehouseId FK nullable, OrderDate, Status, ShippingAddressId FK, ShippingMethodId FK, SubTotal, DiscountAmount, ShippingFee, TotalAmount, Note, CouponId FK)
-19. OrderDetails (Id PK Guid, OrderId FK, ProductId FK, Quantity, UnitPrice, Discount, TotalPrice)
-20. Payments (Id PK Guid, OrderId FK, PaymentMethod, Amount, Status, TransactionCode, PaidAt, Notes) - Unique OrderId
-21. ShippingMethods (Id PK Guid, Name unique, Description, Fee, EstimatedDays, IsActive)
-22. Deliveries (Id PK Guid, OrderId FK, TrackingCode, ShipperName, ShipperPhone, Status, ShippedAt, DeliveredAt, Notes) - Unique OrderId
-23. Coupons (Id PK Guid, Code unique, Description, DiscountType, DiscountValue, MinOrderAmount, MaxDiscount, StartDate, EndDate, UsageLimit, UsedCount, IsActive)
-24. ProductReviews (Id PK Guid, ProductId FK, CustomerId FK, Rating 1-5, Comment, IsApproved, CreatedAt) - Unique(ProductId, CustomerId)
-25. Notifications (Id PK Guid, UserId FK, Title, Content, Type, IsRead, CreatedAt)
-26. AuditLogs (Id PK Guid, UserId, Action, EntityType, EntityId, OldValues, NewValues, IpAddress, UserAgent, CreatedAt)
+16. Customers (Id PK Guid, UserId FK nullable, FullName, Phone unique, Email, Gender, DateOfBirth, LoyaltyPoints, Segment, Notes)
+17. LoyaltyPointTransactions (Id PK Guid, CustomerId FK, ChangePoints, BalanceAfter, Reason, CreatedBy FK nullable, CreatedAt)
+18. Addresses (Id PK Guid, CustomerId FK, ReceiverName, Phone, Province, District, Ward, DetailAddress, IsDefault)
+19. Orders (Id PK Guid, Code unique, CustomerId FK nullable, UserId FK nullable, WarehouseId FK nullable, OrderDate, Status, ShippingAddressId FK, ShippingMethodId FK, SubTotal, DiscountAmount, ShippingFee, TotalAmount, Note, CouponId FK)
+20. OrderDetails (Id PK Guid, OrderId FK, ProductId FK, Quantity, UnitPrice, UnitCostSnapshot nullable, Discount, TotalPrice)
+21. Payments (Id PK Guid, OrderId FK, PaymentMethod, Amount, Status, TransactionCode, PaidAt, Notes) - Unique OrderId
+22. ShippingMethods (Id PK Guid, Name unique, Description, Fee, EstimatedDays, IsActive)
+23. Deliveries (Id PK Guid, OrderId FK, TrackingCode, ShipperName, ShipperPhone, Status, ShippedAt, DeliveredAt, Notes) - Unique OrderId
+24. Coupons (Id PK Guid, Code unique, Description, DiscountType, DiscountValue, MinOrderAmount, MaxDiscount, StartDate, EndDate, UsageLimit, UsedCount, IsActive)
+25. ProductReviews (Id PK Guid, ProductId FK, CustomerId FK, Rating 1-5, Comment, IsApproved, CreatedAt) - Unique(ProductId, CustomerId)
+26. Notifications (Id PK Guid, UserId FK, Title, Content, Type, IsRead, CreatedAt)
+27. AuditLogs (Id PK Guid, UserId, Action, EntityType, EntityId, OldValues, NewValues, IpAddress, UserAgent, CreatedAt)
 
 2.3.3 Data Dictionary (mô tả bảng)
 [Xem chi tiết ở 2.3.2 - mỗi bảng đã mô tả cột, PK, FK, constraint, index, dữ liệu mẫu]
@@ -335,6 +336,8 @@ Quy tắc tạo đơn hàng và chi tiết đơn: Transaction scope; Validate st
 Quy tắc thanh toán: Mỗi Order tối đa 1 Payment; PaymentMethod: Cash, BankTransfer, CashOnDelivery; Status: Pending/Paid/Failed/Refunded
 Quy tắc giao hàng: Mỗi Order tối đa 1 Delivery; Status: Pending/Shipped/Delivered/Failed
 Quy tắc voucher: DiscountType Percent/Fixed; Kiểm tra StartDate/EndDate, UsageLimit, MinOrderAmount; Áp dụng ở Checkout tính DiscountAmount
+Quy tắc điểm khách hàng: mọi điều chỉnh có dấu phải có lý do; không cho số dư âm; ghi sổ điểm trong cùng transaction với cập nhật số dư
+Quy tắc lợi nhuận: chỉ tính đơn đã thanh toán có snapshot giá vốn đầy đủ; đơn lịch sử thiếu snapshot bị loại và đếm riêng, không dùng giá vốn hiện tại để backfill
 Quy tắc đánh giá: Mỗi Customer chỉ review 1 lần/product; Rating 1-5; IsApproved = false mặc định, Admin duyệt
 Quy tắc phân quyền: Permission-based (21 permissions, 5 modules); Policy authorization trên Controller/Action; Frontend ẩn/hiện theo permission
 
@@ -510,7 +513,7 @@ Kết quả đạt được
 Hệ thống AgriStore đã hoàn thành cốt lõi 2 phân hệ:
 - Storefront (End-user): Trang chủ, danh sách/chi tiết sản phẩm (có thuộc tính nông nghiệp: xuất xứ, ngày thu hoạch, chứng nhận VietGAP, nhiệt độ bảo quản, mùa vụ), giỏ hàng, đặt hàng đa phương thức thanh toán (COD, Chuyển khoản, Tiền mặt), tài khoản khách hàng (hồ sơ, lịch sử đơn, đổi mật khẩu), đăng ký/đăng nhập JWT với portal phân biệt user/admin.
 - Admin/Management: Dashboard real-time (KPI, biểu đồ Recharts), Quản lý sản phẩm đầy đủ (CRUD, upload Cloudinary, thuộc tính nông nghiệp), Danh mục phân cấp, Đơn vị tính, Đơn hàng (luồng trạng thái hoàn chỉnh), Nhập hàng theo lô (Purchase Order - Draft/Ordered/Received, nhận hàng cập nhật tồn kho FIFO), Tồn kho (Available, Reserved, cảnh báo MinStockAlert), Khách hàng, Nhân viên (tạo, gán role Manager/Staff, khóa/mở, reset pass), Phân quyền RBAC chi tiết (21 permissions, 5 modules, policy-based), Báo cáo (Doanh thu theo thời gian/nhóm, Top sản phẩm, Nhập-Xuất-Tồn), Voucher/Coupon, Đánh giá sản phẩm.
-Cơ sở dữ liệu: 26 bảng PostgreSQL với constraints, index, check constraints (SKU format, giá > 0, tồn kho >= 0), seed data roles/permissions.
+Cơ sở dữ liệu: 27 bảng PostgreSQL với constraints, index, check constraints (SKU format, giá > 0, tồn kho >= 0), seed data roles/permissions.
 Kiến trúc: Clean Architecture pattern (Controller → Service → EF Core), DTO records, FluentValidation, JWT Auth với refresh token rotation (HttpOnly cookie), CORS cho frontend.
 Testing: xUnit integration tests với WebApplicationFactory (AccountApiTests, PurchaseOrderApiTests, AuthPortalApiTests, ProductCategoryApiTests, ProductReviewApiTests, ProductImageStorageTests, InventoryWarehouseStockTransactionApiTests, ProductInventoryOrderApiTests, OrderPaymentReportApiTests, SupplierApiTests).
 

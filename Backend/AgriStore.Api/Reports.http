@@ -1,0 +1,10 @@
+@baseUrl = http://localhost:5274
+@token = replace-with-admin-access-token
+
+### Sales breakdown by current order status and paid payment method
+GET {{baseUrl}}/api/reports/sales-breakdown?fromDate=2026-12-01&toDate=2026-12-31
+Authorization: Bearer {{token}}
+
+### Gross profit (paid orders missing any cost snapshot are excluded and counted)
+GET {{baseUrl}}/api/reports/gross-profit?fromDate=2026-12-01&toDate=2026-12-31
+Authorization: Bearer {{token}}

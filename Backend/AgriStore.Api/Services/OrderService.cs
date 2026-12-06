@@ -191,6 +191,9 @@ public sealed class OrderService(
         var oldDetails = await dbContext.OrderDetails
             .Where(item => item.OrderId == order.Id)
             .ToListAsync(cancellationToken);
+        var existingCostSnapshots = oldDetails.ToDictionary(
+            item => item.ProductId,
+            item => item.UnitCostSnapshot);
 
         var isOnlineOrder = order.ShippingAddressId.HasValue ||
                             order.ShippingMethodId.HasValue;
@@ -238,7 +241,8 @@ public sealed class OrderService(
         var details = await BuildOrderDetailsAsync(
             order.Id,
             request.Items,
-            cancellationToken);
+            cancellationToken,
+            existingCostSnapshots);
 
         await ApplyReservationChangesAsync(
             oldWarehouseId,
@@ -759,7 +763,8 @@ public sealed class OrderService(
     private async Task<List<OrderDetail>> BuildOrderDetailsAsync(
         Guid orderId,
         IReadOnlyCollection<OrderItemRequest> items,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyDictionary<Guid, decimal?>? existingCostSnapshots = null)
     {
         if (items.Count == 0)
         {
@@ -810,6 +815,11 @@ public sealed class OrderService(
                 ProductId = product.Id,
                 Quantity = item.Quantity,
                 UnitPrice = product.SellingPrice,
+                UnitCostSnapshot = existingCostSnapshots is not null &&
+                                   existingCostSnapshots.TryGetValue(product.Id, out var existingCost) &&
+                                   existingCost.HasValue
+                    ? existingCost
+                    : product.CostPrice,
                 Discount = 0,
                 TotalPrice = totalPrice
             };
