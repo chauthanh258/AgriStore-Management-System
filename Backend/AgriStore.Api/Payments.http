@@ -1,0 +1,12 @@
+@AgriStore.Api_HostAddress = http://localhost:5274
+@orderId = 00000000-0000-0000-0000-000000000000
+@token = paste-jwt-token-here
+
+### Đổi phương thức thanh toán (giao dịch đã thanh toán sẽ trở về chờ thanh toán)
+PATCH {{AgriStore.Api_HostAddress}}/api/orders/{{orderId}}/payment/method
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "paymentMethod": "BankTransfer"
+}

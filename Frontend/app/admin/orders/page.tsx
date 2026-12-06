@@ -10,8 +10,10 @@ import {
   StatusBadge
 } from "../../../components/admin/admin-ui";
 import { statusTone } from "../../../components/admin/resource-page";
-import { customers, orders } from "../../../data/admin-mock";
+import { customers as mockCustomers, orders as mockOrders } from "../../../data/admin-mock";
 import { formatCurrency } from "../../../lib/formatters";
+import { useToast } from "../../../providers/toast-provider";
+import { getCustomers } from "../../../services/customers/customer.service";
 import {
   createDelivery,
   getDelivery,
@@ -21,23 +23,66 @@ import {
 import {
   createPayment,
   getPayment,
+  updatePaymentMethod,
   updatePaymentStatus,
   type Payment
 } from "../../../services/payments/payment.service";
-import { getAdminOrder, getAdminOrders } from "../../../services/orders/admin-order.service";
-import type { Order } from "../../../types/api";
+import {
+  getAdminOrder,
+  getAdminOrders,
+  updateOrderStatus
+} from "../../../services/orders/admin-order.service";
+import type { Order, ProblemDetails } from "../../../types/api";
 import { Eye } from "lucide-react";
 
 const useMock = process.env.NEXT_PUBLIC_USE_MOCK_API !== "false";
 const orderStatuses = ["Pending", "Confirmed", "Processing", "Shipping", "Completed", "Cancelled"];
+const orderStatusLabels: Record<string, string> = {
+  Pending: "Chờ xử lý",
+  Confirmed: "Đã xác nhận",
+  Processing: "Đang xử lý",
+  Shipping: "Đang giao",
+  Completed: "Hoàn thành",
+  Cancelled: "Đã hủy"
+};
+const paymentStatusLabels: Record<string, string> = {
+  Pending: "Chờ thanh toán",
+  Paid: "Đã thanh toán",
+  Failed: "Thất bại",
+  Refunded: "Đã hoàn tiền"
+};
+const deliveryStatusLabels: Record<string, string> = {
+  Preparing: "Đang chuẩn bị",
+  Shipped: "Đang giao",
+  Delivered: "Đã giao",
+  Failed: "Giao thất bại"
+};
+const paymentMethodLabels: Record<string, string> = {
+  Cash: "Tiền mặt",
+  BankTransfer: "Chuyển khoản",
+  CashOnDelivery: "Thanh toán khi nhận hàng"
+};
 
 function isNotFound(error: unknown) {
   return axios.isAxiosError(error) && error.response?.status === 404;
 }
 
+function getErrorMessage(error: unknown, fallback: string) {
+  if (axios.isAxiosError<ProblemDetails>(error)) {
+    const problem = error.response?.data;
+    const validationError = problem?.errors
+      ? Object.values(problem.errors).flat().find(Boolean)
+      : undefined;
+    return problem?.detail || validationError || problem?.title || error.message || fallback;
+  }
+  return error instanceof Error ? error.message : fallback;
+}
+
 export default function OrdersPage() {
+  const showToast = useToast();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [apiOrders, setApiOrders] = useState<Order[]>([]);
+  const [apiCustomers, setApiCustomers] = useState<Array<{ id: string; fullName: string }>>([]);
   const [deepLinkOrder, setDeepLinkOrder] = useState<Order | null>(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
@@ -45,6 +90,7 @@ export default function OrdersPage() {
   const [detailError, setDetailError] = useState("");
   const [loading, setLoading] = useState(!useMock);
   const [saving, setSaving] = useState(false);
+  const [loadedDetailOrderId, setLoadedDetailOrderId] = useState<string | null>(null);
   const [payment, setPayment] = useState<Payment | null>(null);
   const [delivery, setDelivery] = useState<Delivery | null>(null);
   const [paymentMethod, setPaymentMethod] = useState("Cash");
@@ -54,11 +100,17 @@ export default function OrdersPage() {
 
   useEffect(() => {
     if (useMock) return;
-    getAdminOrders({ page: 1, pageSize: 100 })
-      .then((result) => setApiOrders(result.items))
-      .catch((loadError: unknown) =>
-        setError(loadError instanceof Error ? loadError.message : "Không thể tải đơn hàng.")
-      )
+    Promise.all([
+      getAdminOrders({ page: 1, pageSize: 100 }),
+      getCustomers({ page: 1, pageSize: 100 })
+    ])
+      .then(([orderResult, customerResult]) => {
+        setApiOrders(orderResult.items);
+        setApiCustomers(customerResult.items.map(({ id, fullName }) => ({ id, fullName })));
+      })
+      .catch((loadError: unknown) => setError(
+        loadError instanceof Error ? loadError.message : "Không thể tải dữ liệu đơn hàng."
+      ))
       .finally(() => setLoading(false));
   }, []);
 
@@ -82,20 +134,24 @@ export default function OrdersPage() {
     };
   }, []);
 
-  const currentOrders = useMock ? orders : apiOrders;
+  const currentOrders = useMock ? mockOrders : apiOrders;
+  const currentCustomers = useMock ? mockCustomers : apiCustomers;
   const selectedOrder = currentOrders.find((order) => order.id === selectedId) ??
     (deepLinkOrder?.id === selectedId ? deepLinkOrder : undefined);
+  const detailLoading = Boolean(
+    selectedOrder && !useMock && loadedDetailOrderId !== selectedOrder.id
+  );
   const filteredOrders = useMemo(
     () =>
       currentOrders.filter((order) => {
-        const customerName = customers.find((customer) => customer.id === order.customerId)?.fullName ?? "";
-        const searchText = `${order.code} ${order.status} ${customerName} ${order.details.map((item) => item.productName).join(" ")}`.toLowerCase();
+        const customerName = currentCustomers.find((customer) => customer.id === order.customerId)?.fullName ?? "";
+        const searchText = `${order.code} ${order.status} ${orderStatusLabels[order.status] ?? ""} ${customerName} ${order.details.map((item) => item.productName).join(" ")}`.toLowerCase();
         return (
           (statusFilter === "All" || order.status === statusFilter) &&
           searchText.includes(search.trim().toLowerCase())
         );
       }),
-    [currentOrders, search, statusFilter]
+    [currentCustomers, currentOrders, search, statusFilter]
   );
 
   useEffect(() => {
@@ -116,10 +172,17 @@ export default function OrdersPage() {
         if (!active) return;
         setPayment(currentPayment);
         setDelivery(currentDelivery);
+        setPaymentMethod(
+          currentPayment?.paymentMethod ??
+          (selectedOrder.shippingAddressId && selectedOrder.shippingMethodId ? "BankTransfer" : "Cash")
+        );
+        setLoadedDetailOrderId(selectedOrder.id);
       })
-      .catch((loadError: unknown) =>
-        active && setDetailError(loadError instanceof Error ? loadError.message : "Không thể tải thanh toán và giao hàng.")
-      );
+      .catch((loadError: unknown) => {
+        if (!active) return;
+        setDetailError(getErrorMessage(loadError, "Không thể tải thanh toán và giao hàng."));
+        setLoadedDetailOrderId(selectedOrder.id);
+      });
     return () => {
       active = false;
     };
@@ -130,11 +193,41 @@ export default function OrdersPage() {
     setPayment(null);
     setDelivery(null);
     setDetailError("");
+    setLoadedDetailOrderId(null);
     setSelectedId(orderId);
   }
 
-  async function savePayment() {
+  async function refreshOrder(orderId: string) {
+    const refreshedOrder = await getAdminOrder(orderId);
+    setApiOrders((current) => current.some((order) => order.id === orderId)
+      ? current.map((order) => order.id === orderId ? refreshedOrder : order)
+      : [...current, refreshedOrder]);
+    setDeepLinkOrder(refreshedOrder);
+  }
+
+  async function confirmOrder() {
+    if (!selectedOrder || useMock || selectedOrder.status !== "Pending") return;
+    setSaving(true);
+    setDetailError("");
+    try {
+      const updatedOrder = await updateOrderStatus(selectedOrder.id, { status: "Confirmed" });
+      setApiOrders((current) => current.some((order) => order.id === updatedOrder.id)
+        ? current.map((order) => order.id === updatedOrder.id ? updatedOrder : order)
+        : [...current, updatedOrder]);
+      setDeepLinkOrder(updatedOrder);
+      showToast("Đơn hàng đã được xác nhận.", "success");
+    } catch (saveError: unknown) {
+      const message = getErrorMessage(saveError, "Không thể xác nhận đơn hàng.");
+      setDetailError(message);
+      showToast(message, "error");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function savePayment(method = paymentMethod) {
     if (!selectedOrder) return;
+    setPaymentMethod(method);
     setSaving(true);
     setDetailError("");
     try {
@@ -142,17 +235,47 @@ export default function OrdersPage() {
         ? {
             id: `payment-${Date.now()}`,
             orderId: selectedOrder.id,
-            paymentMethod,
+            paymentMethod: method,
             amount: selectedOrder.totalAmount,
-            status: paymentMethod === "Cash" ? "Paid" : "Pending",
+            status: method === "Cash" ? "Paid" : "Pending",
             transactionCode: null,
-            paidAt: paymentMethod === "Cash" ? new Date().toISOString() : null,
+            paidAt: method === "Cash" ? new Date().toISOString() : null,
             notes: useMock ? "Giao dịch mô phỏng" : null
           }
-        : await createPayment(selectedOrder.id, { paymentMethod });
+        : await createPayment(selectedOrder.id, { paymentMethod: method });
       setPayment(result);
+      showToast("Đã lưu phương thức thanh toán.", "success");
     } catch (saveError: unknown) {
-      setDetailError(saveError instanceof Error ? saveError.message : "Không thể tạo thanh toán.");
+      const message = getErrorMessage(saveError, "Không thể tạo thanh toán.");
+      setDetailError(message);
+      showToast(message, "error");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function changePaymentMethod(method: string) {
+    if (!selectedOrder || !payment || method === payment.paymentMethod) return;
+    if (
+      payment.status === "Paid" &&
+      !window.confirm("Giao dịch đã được đánh dấu đã thanh toán. Đổi phương thức sẽ chuyển giao dịch về Chờ thanh toán. Bạn có muốn tiếp tục?")
+    ) {
+      return;
+    }
+
+    setSaving(true);
+    setDetailError("");
+    try {
+      const result = useMock
+        ? { ...payment, paymentMethod: method, status: "Pending", paidAt: null, transactionCode: null }
+        : await updatePaymentMethod(selectedOrder.id, method);
+      setPayment(result);
+      setPaymentMethod(result.paymentMethod);
+      showToast("Đã đổi phương thức thanh toán; vui lòng xác nhận lại giao dịch.", "success");
+    } catch (saveError: unknown) {
+      const message = getErrorMessage(saveError, "Không thể đổi phương thức thanh toán.");
+      setDetailError(message);
+      showToast(message, "error");
     } finally {
       setSaving(false);
     }
@@ -167,8 +290,11 @@ export default function OrdersPage() {
         ? { ...payment, status }
         : await updatePaymentStatus(selectedOrder.id, { status });
       setPayment(result);
+      showToast(status === "Paid" ? "Đã xác nhận thanh toán." : "Đã cập nhật trạng thái thanh toán.", "success");
     } catch (saveError: unknown) {
-      setDetailError(saveError instanceof Error ? saveError.message : "Không thể cập nhật thanh toán.");
+      const message = getErrorMessage(saveError, "Không thể cập nhật thanh toán.");
+      setDetailError(message);
+      showToast(message, "error");
     } finally {
       setSaving(false);
     }
@@ -194,8 +320,11 @@ export default function OrdersPage() {
             shipperPhone
           });
       setDelivery(result);
+      showToast("Đã tạo vận đơn.", "success");
     } catch (saveError: unknown) {
-      setDetailError(saveError instanceof Error ? saveError.message : "Không thể tạo vận đơn.");
+      const message = getErrorMessage(saveError, "Không thể tạo vận đơn.");
+      setDetailError(message);
+      showToast(message, "error");
     } finally {
       setSaving(false);
     }
@@ -210,8 +339,12 @@ export default function OrdersPage() {
         ? { ...delivery, status }
         : await updateDeliveryStatus(selectedOrder.id, status);
       setDelivery(result);
+      if (!useMock) await refreshOrder(selectedOrder.id);
+      showToast("Đã cập nhật trạng thái giao hàng.", "success");
     } catch (saveError: unknown) {
-      setDetailError(saveError instanceof Error ? saveError.message : "Không thể cập nhật giao hàng.");
+      const message = getErrorMessage(saveError, "Không thể cập nhật giao hàng.");
+      setDetailError(message);
+      showToast(message, "error");
     } finally {
       setSaving(false);
     }
@@ -240,7 +373,7 @@ export default function OrdersPage() {
           onChange={(event) => setStatusFilter(event.target.value)}
         >
           <option value="All">Tất cả trạng thái</option>
-          {orderStatuses.map((status) => <option key={status} value={status}>{status}</option>)}
+          {orderStatuses.map((status) => <option key={status} value={status}>{orderStatusLabels[status]}</option>)}
         </select>
       </section>
       <section className="rounded-xl border border-[#dfe8dd] bg-white p-4">
@@ -255,7 +388,7 @@ export default function OrdersPage() {
         ) : (
           <DataTable headers={["Mã đơn / ngày", "Khách hàng", "Sản phẩm", "Tổng tiền", "Trạng thái", "Hành động"]}>
             {filteredOrders.map((order) => {
-              const customer = customers.find((item) => item.id === order.customerId);
+              const customer = currentCustomers.find((item) => item.id === order.customerId);
               return (
                 <tr className="hover:bg-[#f8fbf7]" key={order.id}>
                   <td className="px-3 py-3">
@@ -265,7 +398,7 @@ export default function OrdersPage() {
                   <td className="px-3 py-3">{customer?.fullName ?? (order.customerId ? "Khách hàng" : "Khách vãng lai")}</td>
                   <td className="px-3 py-3">{order.details[0]?.productName ?? "—"}{order.details.length > 1 ? ` + ${order.details.length - 1} sản phẩm` : ""}</td>
                   <td className="px-3 py-3 font-semibold">{formatCurrency(order.totalAmount)}</td>
-                  <td className="px-3 py-3"><StatusBadge tone={statusTone(order.status)}>{order.status}</StatusBadge></td>
+                  <td className="px-3 py-3"><StatusBadge tone={statusTone(order.status)}>{orderStatusLabels[order.status] ?? order.status}</StatusBadge></td>
                   <td className="px-3 py-3">
                     <div className="flex items-center gap-2">
                       <IconButton label={`Xem đơn ${order.code}`} onClick={() => openOrder(order.id)}><Eye className="h-4 w-4" /></IconButton>
@@ -287,7 +420,7 @@ export default function OrdersPage() {
         >
           <div className="space-y-3 text-xs">
             {detailError && <div role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-red-700">{detailError}</div>}
-            <div className="flex items-center justify-between"><span>Trạng thái đơn</span><StatusBadge tone={statusTone(selectedOrder.status)}>{selectedOrder.status}</StatusBadge></div>
+            <div className="flex items-center justify-between"><span>Trạng thái đơn</span><StatusBadge tone={statusTone(selectedOrder.status)}>{orderStatusLabels[selectedOrder.status] ?? selectedOrder.status}</StatusBadge></div>
             {selectedOrder.details.map((detail) => (
               <div className="flex justify-between rounded-lg bg-[#f2f7ef] p-3" key={detail.productId}>
                 <span>{detail.productName}<small className="block text-[#66736a]">{detail.quantity} × {formatCurrency(detail.unitPrice)}</small></span>
@@ -302,10 +435,32 @@ export default function OrdersPage() {
             </div>
 
             <section id="payment-panel" className="space-y-3 rounded-lg border border-[#e7eee4] p-3">
-              <div className="flex items-center justify-between"><h3 className="font-bold">Thanh toán</h3>{payment && <StatusBadge tone={statusTone(payment.status)}>{payment.status}</StatusBadge>}</div>
+              <div className="flex items-center justify-between"><h3 className="font-bold">Thanh toán</h3>{payment && <StatusBadge tone={statusTone(payment.status)}>{paymentStatusLabels[payment.status] ?? payment.status}</StatusBadge>}</div>
               {payment ? (
                 <>
-                  <p>{payment.paymentMethod} · {formatCurrency(payment.amount)}</p>
+                  <p>{paymentMethodLabels[payment.paymentMethod] ?? payment.paymentMethod} · {formatCurrency(payment.amount)}</p>
+                  {payment.status !== "Refunded" && !["Shipping", "Completed", "Cancelled"].includes(selectedOrder.status) && (
+                    <div className="space-y-1">
+                      <select
+                        aria-label="Đổi phương thức thanh toán"
+                        className="min-w-40 rounded-lg border p-2"
+                        value={payment.paymentMethod}
+                        disabled={saving || detailLoading}
+                        onChange={(event) => void changePaymentMethod(event.target.value)}
+                      >
+                        {!selectedOrder.shippingAddressId || !selectedOrder.shippingMethodId
+                          ? <option value="Cash">Tiền mặt</option>
+                          : null}
+                        <option value="BankTransfer">Chuyển khoản</option>
+                        {selectedOrder.shippingAddressId && selectedOrder.shippingMethodId
+                          ? <option value="CashOnDelivery">Thanh toán khi nhận hàng</option>
+                          : null}
+                      </select>
+                      {payment.status === "Paid" && (
+                        <p className="text-[#66736a]">Đổi phương thức sẽ yêu cầu xác nhận thanh toán lại.</p>
+                      )}
+                    </div>
+                  )}
                   {payment.status === "Pending" && (
                     <button disabled={saving} onClick={() => changePaymentStatus("Paid")} className="rounded-lg bg-[#006948] px-3 py-2 font-semibold text-white disabled:opacity-50">Xác nhận đã thanh toán</button>
                   )}
@@ -315,18 +470,18 @@ export default function OrdersPage() {
                 </>
               ) : (
                 <div className="flex flex-wrap gap-2">
-                  <select aria-label="Phương thức thanh toán" className="min-w-40 rounded-lg border p-2" value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)}>
-                    <option value="Cash">Tiền mặt</option>
+                  <select aria-label="Phương thức thanh toán" className="min-w-40 rounded-lg border p-2" value={paymentMethod} disabled={saving || detailLoading} onChange={(event) => void savePayment(event.target.value)}>
+                    {(!selectedOrder.shippingAddressId || !selectedOrder.shippingMethodId) && <option value="Cash">Tiền mặt</option>}
                     <option value="BankTransfer">Chuyển khoản</option>
-                    {selectedOrder.shippingAddressId && <option value="CashOnDelivery">Thanh toán khi nhận hàng</option>}
+                    {selectedOrder.shippingAddressId && selectedOrder.shippingMethodId && <option value="CashOnDelivery">Thanh toán khi nhận hàng</option>}
                   </select>
-                  <button disabled={saving} onClick={savePayment} className="rounded-lg bg-[#006948] px-3 py-2 font-semibold text-white disabled:opacity-50">Tạo thanh toán</button>
+                  {(saving || detailLoading) && <span className="self-center text-[#66736a]">{saving ? "Đang lưu thanh toán..." : "Đang tải giao dịch..."}</span>}
                 </div>
               )}
             </section>
 
             <section id="delivery-panel" className="space-y-3 rounded-lg border border-[#e7eee4] p-3">
-              <div className="flex items-center justify-between"><h3 className="font-bold">Giao hàng</h3>{delivery && <StatusBadge tone={statusTone(delivery.status)}>{delivery.status}</StatusBadge>}</div>
+              <div className="flex items-center justify-between"><h3 className="font-bold">Giao hàng</h3>{delivery && <StatusBadge tone={statusTone(delivery.status)}>{deliveryStatusLabels[delivery.status] ?? delivery.status}</StatusBadge>}</div>
               {delivery ? (
                 <>
                   <p>Mã vận đơn: {delivery.trackingCode || "Chưa có"} · Shipper: {delivery.driverName || "Chưa phân công"}</p>
@@ -341,13 +496,27 @@ export default function OrdersPage() {
                 </>
               ) : (
                 <>
-                  {selectedOrder.status !== "Confirmed" && !useMock && <p className="text-amber-700">Chỉ tạo vận đơn khi đơn hàng đã được xác nhận.</p>}
-                  <div className="grid gap-2 sm:grid-cols-3">
-                    <input className="rounded-lg border p-2" placeholder="Mã vận đơn" value={trackingCode} onChange={(event) => setTrackingCode(event.target.value)} />
-                    <input className="rounded-lg border p-2" placeholder="Tên shipper" value={shipperName} onChange={(event) => setShipperName(event.target.value)} />
-                    <input className="rounded-lg border p-2" placeholder="SĐT shipper" value={shipperPhone} onChange={(event) => setShipperPhone(event.target.value)} />
-                  </div>
-                  <button disabled={saving || (!useMock && selectedOrder.status !== "Confirmed")} onClick={saveDelivery} className="rounded-lg bg-[#006948] px-3 py-2 font-semibold text-white disabled:opacity-50">Tạo vận đơn</button>
+                  {!useMock && (!selectedOrder.shippingAddressId || !selectedOrder.shippingMethodId) ? (
+                    <p className="text-amber-700">Đơn POS hoặc đơn chưa có đủ địa chỉ và phương thức giao hàng nên không thể tạo vận đơn.</p>
+                  ) : !useMock && selectedOrder.status === "Pending" ? (
+                    <div className="space-y-2">
+                      <p className="text-amber-700">Đơn online đang chờ xử lý. Hãy xác nhận đơn để tiếp tục tạo vận đơn.</p>
+                      <button disabled={saving || detailLoading} onClick={() => void confirmOrder()} className="rounded-lg bg-[#006948] px-3 py-2 font-semibold text-white disabled:opacity-50">
+                        {saving ? "Đang xác nhận..." : "Xác nhận đơn hàng"}
+                      </button>
+                    </div>
+                  ) : !useMock && selectedOrder.status !== "Confirmed" ? (
+                    <p className="text-amber-700">Chỉ tạo vận đơn khi đơn hàng đã được xác nhận. Trạng thái hiện tại: {orderStatusLabels[selectedOrder.status] ?? selectedOrder.status}.</p>
+                  ) : (
+                    <>
+                      <div className="grid gap-2 sm:grid-cols-3">
+                        <input className="rounded-lg border p-2" placeholder="Mã vận đơn" value={trackingCode} onChange={(event) => setTrackingCode(event.target.value)} />
+                        <input className="rounded-lg border p-2" placeholder="Tên shipper" value={shipperName} onChange={(event) => setShipperName(event.target.value)} />
+                        <input className="rounded-lg border p-2" placeholder="SĐT shipper" value={shipperPhone} onChange={(event) => setShipperPhone(event.target.value)} />
+                      </div>
+                      <button disabled={saving || detailLoading || (!useMock && selectedOrder.status !== "Confirmed")} onClick={saveDelivery} className="rounded-lg bg-[#006948] px-3 py-2 font-semibold text-white disabled:opacity-50">{saving ? "Đang lưu vận đơn..." : "Tạo vận đơn"}</button>
+                    </>
+                  )}
                 </>
               )}
             </section>
