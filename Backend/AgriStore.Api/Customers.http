@@ -1,0 +1,34 @@
+@baseUrl = http://localhost:5274
+@token = replace-with-admin-access-token
+@customerId = replace-with-customer-id
+@transactionId = replace-with-transaction-id
+
+### Create a customer with a manual segment
+POST {{baseUrl}}/api/customers
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "fullName": "Nguyen Thi Mai",
+  "phone": "0901234567",
+  "email": "mai@example.test",
+  "segment": "VIP"
+}
+
+### Adjust points; positive adds and negative deducts
+POST {{baseUrl}}/api/customers/{{customerId}}/loyalty-points
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "changePoints": -50,
+  "reason": "Redeemed reward"
+}
+
+### Read the customer's point ledger
+GET {{baseUrl}}/api/customers/{{customerId}}/loyalty-points?page=1&pageSize=20
+Authorization: Bearer {{token}}
+
+### Read one point adjustment
+GET {{baseUrl}}/api/customers/{{customerId}}/loyalty-points/{{transactionId}}
+Authorization: Bearer {{token}}

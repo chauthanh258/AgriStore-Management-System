@@ -13,11 +13,11 @@ import { RevenueChart } from "../../../components/admin/revenue-chart";
 import { inventory, orders, revenueReport } from "../../../data/admin-mock";
 import { products } from "../../../data/mock";
 import { formatCurrency } from "../../../lib/formatters";
-import { getRevenueReport } from "../../../services/reports/report.service";
+import { getRevenueReport, getSalesBreakdown, getTopSellingProducts } from "../../../services/reports/report.service";
 import { getLowStock } from "../../../services/inventory/inventory.service";
 import { getAdminOrders } from "../../../services/orders/admin-order.service";
 import { useRealtimeEvents, useRealtimeStatus } from "../../../providers/realtime-provider";
-import type { Order, RevenueReport as ApiRevenueReport } from "../../../types/api";
+import type { Order, RevenueReport as ApiRevenueReport, SalesBreakdown, TopSellingProduct } from "../../../types/api";
 
 const useMock = process.env.NEXT_PUBLIC_USE_MOCK_API !== "false";
 
@@ -31,6 +31,8 @@ function localDate(date: Date) {
 export default function AdminDashboardPage() {
   const [report, setReport] = useState<ApiRevenueReport | null>(null);
   const [apiOrders, setApiOrders] = useState<Order[]>([]);
+  const [apiTopProducts, setApiTopProducts] = useState<TopSellingProduct[]>([]);
+  const [salesBreakdown, setSalesBreakdown] = useState<SalesBreakdown | null>(null);
   const [lowStockCount, setLowStockCount] = useState(0);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(!useMock);
@@ -41,18 +43,29 @@ export default function AdminDashboardPage() {
     const today = new Date();
     setError("");
     try {
-      const [nextReport, orderResult, lowStockResult] = await Promise.all([
+      const [nextReport, orderResult, lowStockResult, topProductsResult, breakdownResult] = await Promise.all([
         getRevenueReport({
           fromDate: localDate(new Date(today.getFullYear(), today.getMonth(), 1)),
           toDate: localDate(today),
           groupBy: "day"
         }),
         getAdminOrders({ page: 1, pageSize: 100 }),
-        getLowStock({ page: 1, pageSize: 1 })
+        getLowStock({ page: 1, pageSize: 1 }),
+        getTopSellingProducts({
+          fromDate: localDate(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 6)),
+          toDate: localDate(today),
+          limit: 5
+        }),
+        getSalesBreakdown({
+          fromDate: localDate(new Date(today.getFullYear(), today.getMonth(), 1)),
+          toDate: localDate(today)
+        })
       ]);
       setReport(nextReport);
       setApiOrders(orderResult.items);
       setLowStockCount(lowStockResult.totalCount);
+      setApiTopProducts(topProductsResult);
+      setSalesBreakdown(breakdownResult);
     } catch (loadError: unknown) {
       setError(loadError instanceof Error ? loadError.message : "Không thể tải dữ liệu Dashboard.");
     } finally {
@@ -78,6 +91,25 @@ export default function AdminDashboardPage() {
   const currentLowStockCount = useMock
     ? inventory.filter((item) => item.isLowStock).length
     : lowStockCount;
+  const topProducts = useMock
+    ? products.slice(0, 4).map((product, index) => ({
+        productId: product.id,
+        productCode: product.code,
+        productName: product.name,
+        quantitySold: 284 - index * 36,
+        revenue: product.sellingPrice * (284 - index * 36)
+      }))
+    : apiTopProducts;
+  const pendingOrderCount = useMock
+    ? currentOrders.filter((order) => ["Pending", "Confirmed", "Processing"].includes(order.status)).length
+    : salesBreakdown
+      ? salesBreakdown.ordersByStatus
+        .filter((item) => ["Pending", "Confirmed", "Processing"].includes(item.status))
+        .reduce((total, item) => total + item.orderCount, 0)
+      : null;
+  const pendingOrders = currentOrders
+    .filter((order) => ["Pending", "Confirmed", "Processing"].includes(order.status))
+    .slice(0, 3);
   return (
     <>
       <PageHeader
@@ -115,14 +147,14 @@ export default function AdminDashboardPage() {
           },
           {
             label: "Cảnh báo tồn kho thấp",
-            value: `${currentLowStockCount} SKU`,
-            hint: "Cần kiểm tra tồn kho",
+            value: loading ? "—" : `${currentLowStockCount} SKU`,
+            hint: loading ? "Đang tải dữ liệu..." : "Cần kiểm tra tồn kho",
             tone: "amber"
           },
           {
             label: "Đơn chờ xử lý",
-            value: `${currentOrders.filter((order) => ["Pending", "Confirmed", "Processing"].includes(order.status)).length} đơn`,
-            hint: "Theo dữ liệu vận hành",
+            value: pendingOrderCount === null ? "—" : `${pendingOrderCount} đơn`,
+            hint: loading ? "Đang tải dữ liệu..." : "Theo dữ liệu vận hành",
             tone: "amber"
           }
         ]}
@@ -138,45 +170,32 @@ export default function AdminDashboardPage() {
           )}
         </Panel>
         <Panel title="Cơ cấu danh mục">
-          <div className="grid place-items-center py-10">
-            <div className="grid h-40 w-40 place-items-center rounded-full border-[25px] border-[#006948] text-center">
-              <b>
-                100%<small className="block text-[9px] font-normal">TỔNG</small>
-              </b>
+          {useMock ? (
+            <div className="grid place-items-center py-10">
+              <div className="grid h-40 w-40 place-items-center rounded-full border-[25px] border-[#006948] text-center">
+                <b>100%<small className="block text-[9px] font-normal">TỔNG</small></b>
+              </div>
+              <p className="mt-4 text-xs">● Rau củ hữu cơ　42%<br />● Trái cây cao cấp　31%<br />● Gạo & Hạt　15%</p>
             </div>
-            <p className="mt-4 text-xs">
-              ● Rau củ hữu cơ　42%
-              <br />● Trái cây cao cấp　31%
-              <br />● Gạo & Hạt　15%
-            </p>
-          </div>
+          ) : <p className="py-10 text-center text-xs text-[#66736a]">API hiện chưa cung cấp báo cáo tỷ trọng doanh thu theo danh mục.</p>}
         </Panel>
         <Panel title="Top nông sản bán chạy trong tuần">
-          <DataTable
-            headers={["Nông sản & SKU", "Đã bán", "Doanh thu", "Tăng trưởng"]}
-          >
-            {products.slice(0, 4).map((product, index) => (
-              <tr key={product.id}>
+          {topProducts.length ? <DataTable headers={["Nông sản & SKU", "Đã bán", "Doanh thu"]}>
+            {topProducts.map((product) => (
+              <tr key={product.productId}>
                 <td className="px-3 py-3">
-                  <b>{product.name}</b>
-                  <small className="block text-[10px] text-[#66736a]">
-                    {product.code}
-                  </small>
+                  <b>{product.productName}</b>
+                  <small className="block text-[10px] text-[#66736a]">{product.productCode}</small>
                 </td>
-                <td className="px-3 py-3">{284 - index * 36}</td>
-                <td className="px-3 py-3">
-                  {formatCurrency(product.sellingPrice * (284 - index * 36))}
-                </td>
-                <td className="px-3 py-3 text-[#006948]">
-                  +{28 - index * 4}.4%
-                </td>
+                <td className="px-3 py-3">{product.quantitySold}</td>
+                <td className="px-3 py-3">{formatCurrency(product.revenue)}</td>
               </tr>
             ))}
-          </DataTable>
+          </DataTable> : <p className="py-8 text-center text-xs text-[#66736a]">{loading ? "Đang tải sản phẩm..." : "Không có sản phẩm bán trong kỳ này."}</p>}
         </Panel>
         <Panel title="Đơn chờ xử lý tiếp">
-          <div className="space-y-2">
-            {currentOrders.slice(0, 3).map((order) => (
+          {pendingOrders.length ? <div className="space-y-2">
+            {pendingOrders.map((order) => (
               <div
                 className="flex items-center justify-between rounded-lg bg-[#f2f7ef] p-3 text-xs"
                 key={order.id}
@@ -190,7 +209,7 @@ export default function AdminDashboardPage() {
                 <StatusBadge tone="amber">{order.status}</StatusBadge>
               </div>
             ))}
-          </div>
+          </div> : <p className="py-6 text-center text-xs text-[#66736a]">{loading ? "Đang tải đơn hàng..." : "Không có đơn cần xử lý."}</p>}
         </Panel>
       </div>
       <p className="mt-4 text-[10px] text-[#66736a]">

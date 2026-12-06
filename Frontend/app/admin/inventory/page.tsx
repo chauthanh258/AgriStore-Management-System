@@ -3,7 +3,6 @@
 import axios from "axios";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { inventory } from "../../../data/admin-mock";
 // import { getInventories } from "../../../services/inventory/inventory.service";
 // import type { InventoryItem } from "../../../types/api";
 // import { Plus } from "lucide-react";

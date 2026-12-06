@@ -165,6 +165,86 @@ public sealed class PaymentService(ApplicationDbContext dbContext) : IPaymentSer
         return Map(payment);
     }
 
+    public async Task<PaymentResponse?> UpdateMethodAsync(
+        Guid orderId,
+        UpdatePaymentMethodRequest request,
+        CancellationToken cancellationToken)
+    {
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(
+            IsolationLevel.Serializable,
+            cancellationToken);
+
+        var payment = await dbContext.Payments
+            .SingleOrDefaultAsync(item => item.OrderId == orderId, cancellationToken);
+        if (payment is null)
+        {
+            return null;
+        }
+
+        var order = await dbContext.Orders
+            .SingleOrDefaultAsync(item => item.Id == orderId, cancellationToken);
+        if (order is null)
+        {
+            return null;
+        }
+
+        if (order.Status is "Cancelled" or "Shipping" or "Completed")
+        {
+            throw new InvalidOperationException(
+                "Không thể đổi phương thức thanh toán sau khi đơn đã hủy hoặc bắt đầu giao.");
+        }
+
+        if (payment.Status == "Refunded")
+        {
+            throw new InvalidOperationException(
+                "Không thể đổi phương thức của giao dịch đã hoàn tiền.");
+        }
+
+        var method = NormalizeMethod(request.PaymentMethod.Trim());
+        if (method is not ("Cash" or "BankTransfer" or "CashOnDelivery"))
+        {
+            throw new ArgumentException("Phương thức thanh toán không hợp lệ.");
+        }
+
+        var isOnlineOrder = order.ShippingAddressId.HasValue && order.ShippingMethodId.HasValue;
+        if (method == "CashOnDelivery" && !isOnlineOrder)
+        {
+            throw new ArgumentException("Chỉ đơn online mới được chọn thanh toán khi nhận hàng.");
+        }
+
+        if (method == "Cash" && isOnlineOrder)
+        {
+            throw new ArgumentException(
+                "Đơn online hãy dùng thanh toán khi nhận hàng nếu khách trả tiền mặt khi nhận.");
+        }
+
+        if (payment.PaymentMethod == method)
+        {
+            return Map(payment);
+        }
+
+        var deliveryHasStarted = await dbContext.Deliveries
+            .AnyAsync(
+                item => item.OrderId == orderId &&
+                        (item.Status == "Shipped" || item.Status == "Delivered"),
+                cancellationToken);
+        if (deliveryHasStarted)
+        {
+            throw new InvalidOperationException(
+                "Không thể đổi phương thức thanh toán sau khi đã bắt đầu giao hàng.");
+        }
+
+        payment.PaymentMethod = method;
+        payment.Status = "Pending";
+        payment.PaidAt = null;
+        payment.TransactionCode = null;
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        return Map(payment);
+    }
+
     internal static PaymentResponse Map(Payment payment) => new(
         payment.Id,
         payment.OrderId,

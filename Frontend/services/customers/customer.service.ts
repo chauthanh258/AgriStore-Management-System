@@ -3,7 +3,9 @@ import type {
   Address,
   AddressBookResponse,
   AddressRequest,
+  AdjustLoyaltyPointsRequest,
   Customer,
+  LoyaltyPointTransaction,
   PaginatedResponse,
   UpdateAccountProfileRequest
 } from "../../types/api";
@@ -13,7 +15,7 @@ export async function getCustomers(params: { page?: number; pageSize?: number; s
   return response.data;
 }
 
-export type CustomerRequest = Pick<Customer, "fullName" | "phone" | "email" | "gender" | "dateOfBirth" | "notes">;
+export type CustomerRequest = Pick<Customer, "fullName" | "phone" | "email" | "gender" | "dateOfBirth" | "notes" | "segment">;
 
 export async function createCustomer(request: CustomerRequest) {
   const response = await apiClient.post<Customer>("/api/customers", request);
@@ -32,6 +34,25 @@ export async function updateCustomer(id: string, request: CustomerRequest) {
 
 export async function deleteCustomer(id: string) {
   await apiClient.delete(`/api/customers/${id}`);
+}
+
+export async function getLoyaltyPointHistory(customerId: string, page = 1, pageSize = 10) {
+  const response = await apiClient.get<PaginatedResponse<LoyaltyPointTransaction>>(
+    `/api/customers/${customerId}/loyalty-points`,
+    { params: { page, pageSize } }
+  );
+  return response.data;
+}
+
+export async function adjustLoyaltyPoints(
+  customerId: string,
+  request: AdjustLoyaltyPointsRequest
+) {
+  const response = await apiClient.post<LoyaltyPointTransaction>(
+    `/api/customers/${customerId}/loyalty-points`,
+    request
+  );
+  return response.data;
 }
 
 export async function getAddresses(customerId: string) {

@@ -7,6 +7,7 @@ import { getApiErrorMessage } from "../../../lib/axios/errors";
 import { fallbackImage, formatCurrency } from "../../../lib/formatters";
 import { useAuth } from "../../../providers/auth-provider";
 import { useCart } from "../../../providers/cart-provider";
+import { useToast } from "../../../providers/toast-provider";
 import {
   createAccountAddress,
   getAccountAddresses,
@@ -42,6 +43,7 @@ function StepProgress() {
 export function CheckoutSections() {
   const { session, loading: authLoading } = useAuth();
   const { cart, clear } = useCart();
+  const showToast = useToast();
   const router = useRouter();
   const [products, setProducts] = useState<Product[]>([]);
   const [addresses, setAddresses] = useState<Address[]>([]);
@@ -209,8 +211,11 @@ export function CheckoutSections() {
       setAddressForm(emptyAddress);
       setEditingAddressId(null);
       setShowAddressForm(false);
+      showToast(editingAddressId ? "Đã cập nhật địa chỉ nhận hàng." : "Đã thêm địa chỉ nhận hàng.", "success");
     } catch (cause) {
-      setError(getApiErrorMessage(cause));
+      const message = getApiErrorMessage(cause);
+      setError(message);
+      showToast(message, "error");
     } finally {
       setSavingAddress(false);
     }
@@ -225,8 +230,11 @@ export function CheckoutSections() {
         current.map((address) => ({ ...address, isDefault: address.id === addressId }))
       );
       setSelectedAddressId(addressId);
+      showToast("Đã cập nhật địa chỉ nhận hàng mặc định.", "success");
     } catch (cause) {
-      setError(getApiErrorMessage(cause));
+      const message = getApiErrorMessage(cause);
+      setError(message);
+      showToast(message, "error");
     }
   }
 
@@ -247,9 +255,12 @@ export function CheckoutSections() {
         }))
       });
       clear();
+      showToast("Đặt hàng thành công. Đơn hàng đang chờ cửa hàng xác nhận.", "success");
       router.push("/dat-hang/thanh-cong");
     } catch (cause) {
-      setError(getApiErrorMessage(cause));
+      const message = getApiErrorMessage(cause);
+      setError(message);
+      showToast(message, "error");
       console.error("Failed to create order:", cause);
     } finally {
       setLoading(false);

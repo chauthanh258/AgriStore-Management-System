@@ -77,6 +77,35 @@ public sealed class PaymentsController(IPaymentService paymentService) : Control
         }
     }
 
+    /// <summary>
+    /// Changes a payment method before delivery starts. A previously paid transaction
+    /// returns to pending so the corrected method must be confirmed again.
+    /// </summary>
+    [HttpPatch("method")]
+    [ProducesResponseType(typeof(PaymentResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<PaymentResponse>> UpdateMethod(
+        Guid orderId,
+        [FromBody] UpdatePaymentMethodRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var payment = await paymentService.UpdateMethodAsync(orderId, request, cancellationToken);
+            return payment is null ? NotFound() : Ok(payment);
+        }
+        catch (ArgumentException exception)
+        {
+            return Error(StatusCodes.Status400BadRequest, "Không thể đổi phương thức thanh toán.", exception.Message);
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Error(StatusCodes.Status409Conflict, "Không thể đổi phương thức thanh toán.", exception.Message);
+        }
+    }
+
     private ObjectResult Error(int statusCode, string title, string detail) =>
         StatusCode(statusCode, new ProblemDetails
         {

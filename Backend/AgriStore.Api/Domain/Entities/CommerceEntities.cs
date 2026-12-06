@@ -133,7 +133,19 @@ public class Customer
     public string? Gender { get; set; }
     public DateTime? DateOfBirth { get; set; }
     public int LoyaltyPoints { get; set; }
+    public string? Segment { get; set; }
     public string? Notes { get; set; }
+}
+
+public class LoyaltyPointTransaction
+{
+    public Guid Id { get; set; }
+    public Guid CustomerId { get; set; }
+    public int ChangePoints { get; set; }
+    public int BalanceAfter { get; set; }
+    public string Reason { get; set; } = string.Empty;
+    public Guid? CreatedBy { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 
 public class Address
@@ -175,6 +187,7 @@ public class OrderDetail
     public Guid ProductId { get; set; }
     public decimal Quantity { get; set; }
     public decimal UnitPrice { get; set; }
+    public decimal? UnitCostSnapshot { get; set; }
     public decimal Discount { get; set; }
     public decimal TotalPrice { get; set; }
 }

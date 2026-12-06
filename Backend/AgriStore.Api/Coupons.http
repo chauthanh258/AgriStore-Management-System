@@ -1,0 +1,51 @@
+@baseUrl = http://localhost:5274
+@token = replace-with-admin-access-token
+@couponId = replace-with-coupon-id
+
+### List/search/filter coupons
+GET {{baseUrl}}/api/coupons?page=1&pageSize=20&search=GREEN&status=Active
+Authorization: Bearer {{token}}
+
+### Get a coupon by ID
+GET {{baseUrl}}/api/coupons/{{couponId}}
+Authorization: Bearer {{token}}
+
+### Create a percentage coupon
+POST {{baseUrl}}/api/coupons
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "code": "GREEN10",
+  "description": "Discount for green products",
+  "discountType": "Percent",
+  "discountValue": 10,
+  "minOrderAmount": 100000,
+  "maxDiscount": 50000,
+  "startDate": "2026-12-01T00:00:00+07:00",
+  "endDate": "2026-12-31T23:59:59+07:00",
+  "usageLimit": 100,
+  "isActive": true
+}
+
+### Update a coupon
+PUT {{baseUrl}}/api/coupons/{{couponId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "code": "GREEN15",
+  "description": "Updated discount for green products",
+  "discountType": "Percent",
+  "discountValue": 15,
+  "minOrderAmount": 150000,
+  "maxDiscount": 50000,
+  "startDate": "2026-12-01T00:00:00+07:00",
+  "endDate": "2026-12-31T23:59:59+07:00",
+  "usageLimit": 100,
+  "isActive": true
+}
+
+### Delete an unused coupon (used coupons return 409 Conflict)
+DELETE {{baseUrl}}/api/coupons/{{couponId}}
+Authorization: Bearer {{token}}

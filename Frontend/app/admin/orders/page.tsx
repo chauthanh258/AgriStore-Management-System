@@ -394,15 +394,17 @@ export default function OrdersPage() {
         ) : filteredOrders.length === 0 ? (
           <p className="py-8 text-center text-xs text-[#66736a]">Không tìm thấy đơn hàng phù hợp.</p>
         ) : (
-          <DataTable headers={["Mã đơn / ngày", "Khách hàng", "Sản phẩm", "Tổng tiền", "Trạng thái", "Hành động"]}>
+          <DataTable headers={["Mã đơn / ngày", "Loại giao dịch", "Khách hàng", "Sản phẩm", "Tổng tiền", "Trạng thái", "Hành động"]}>
             {filteredOrders.map((order) => {
               const customer = customers.find((item) => item.id === order.customerId);
+              const isOnline = Boolean(order.shippingAddressId && order.shippingMethodId);
               return (
                 <tr className="hover:bg-[#f8fbf7]" key={order.id}>
                   <td className="px-3 py-3">
                     <button className="font-bold text-[#006948] hover:underline" onClick={() => openOrder(order.id)}>{order.code}</button>
                     <small className="mt-1 block text-[10px] text-[#66736a]">{new Date(order.orderDate).toLocaleDateString("vi-VN")}</small>
                   </td>
+                  <td className="px-3 py-3">{isOnline ? "Online" : "POS"}</td>
                   <td className="px-3 py-3">{customer?.fullName ?? (order.customerId ? "Khách hàng" : "Khách vãng lai")}</td>
                   <td className="px-3 py-3">{order.details[0]?.productName ?? "—"}{order.details.length > 1 ? ` + ${order.details.length - 1} sản phẩm` : ""}</td>
                   <td className="px-3 py-3 font-semibold">{formatCurrency(order.totalAmount)}</td>

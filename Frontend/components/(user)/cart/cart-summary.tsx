@@ -1,4 +1,5 @@
 import { formatCurrency } from "../../../lib/formatters";
+import { useToast } from "../../../providers/toast-provider";
 
 export function CartSummary({
   subtotal,
@@ -9,6 +10,7 @@ export function CartSummary({
   disabled: boolean;
   onCheckout: () => void;
 }) {
+  const showToast = useToast();
   return (
     <aside className="h-fit rounded-xl border border-[var(--line)] bg-white p-5 lg:sticky lg:top-4">
       <h2 className="mb-5 text-lg font-bold">Tóm tắt đơn hàng</h2>
@@ -16,7 +18,11 @@ export function CartSummary({
         className="mb-2 w-full rounded-lg border border-[var(--line)] p-3"
         placeholder="Nhập mã giảm giá..."
       />
-      <button className="w-full rounded-lg border border-[#bfd2be] px-3 py-2 text-xs text-[var(--deep)]">
+      <button
+        type="button"
+        onClick={() => showToast("Chức năng áp dụng mã giảm giá tại giỏ hàng chưa khả dụng.", "info")}
+        className="w-full rounded-lg border border-[#bfd2be] px-3 py-2 text-xs text-[var(--deep)]"
+      >
         Áp dụng
       </button>
       <div className="my-5 flex justify-between text-xs">
