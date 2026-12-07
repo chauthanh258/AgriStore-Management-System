@@ -172,6 +172,14 @@ public class Order
     public string Status { get; set; } = string.Empty;
     public Guid? ShippingAddressId { get; set; }
     public Guid? ShippingMethodId { get; set; }
+    public Guid? CheckoutRequestId { get; set; }
+    public string? CheckoutRequestHash { get; set; }
+    public string? ShippingReceiverName { get; set; }
+    public string? ShippingPhone { get; set; }
+    public string? ShippingProvince { get; set; }
+    public string? ShippingDistrict { get; set; }
+    public string? ShippingWard { get; set; }
+    public string? ShippingDetailAddress { get; set; }
     public decimal SubTotal { get; set; }
     public decimal DiscountAmount { get; set; }
     public decimal ShippingFee { get; set; }

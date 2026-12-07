@@ -9,6 +9,7 @@ import { fallbackImage, formatCurrency } from "../../../lib/formatters";
 import type { Category, Product } from "../../../types/api";
 import { AccountMenu } from "./account-menu";
 import { UserNotificationLink } from "./user-notification-link";
+import { Phone, PhoneCall, ShoppingCart } from "lucide-react";
 
 export function SiteHeader() {
   const { count } = useCart();
@@ -169,17 +170,12 @@ export function SiteHeader() {
             </div>
           )}
         </div>
-        <span className="hidden text-[10px] leading-4 text-[var(--muted)] lg:block">
-          ☎ Hotline tư vấn
-          <br />
-          <b className="text-[#c44a27]">1900 6868</b>
-        </span>
         <Link
           href="/gio-hang"
-          className="rounded-lg bg-[#f0f5ec] px-3 py-2 text-xs"
+          className="rounded-lg bg-[#f0f5ec] px-3 py-2 text-xs relative"
         >
-          🛒 Giỏ hàng{" "}
-          <strong className="rounded-full bg-[#ef6c2f] px-1 text-[10px] text-white">
+          <ShoppingCart className="inline-block align-text-bottom h-4 w-4" />
+          <strong className="absolute -top-3 -right-3 bg-red-500 text-white rounded-full h-6 w-6 flex items-center justify-center text-xs z-10">
             {count}
           </strong>
         </Link>

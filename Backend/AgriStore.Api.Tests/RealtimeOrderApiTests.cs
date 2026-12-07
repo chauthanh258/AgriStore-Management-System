@@ -25,12 +25,12 @@ public sealed class RealtimeOrderApiTests
         var createResponse = await customer.PostAsJsonAsync(
             "/api/orders/online",
             new CreateOnlineOrderRequest(
-                onlineOrder.CustomerId,
                 onlineOrder.ShippingAddressId,
                 onlineOrder.ShippingMethodId,
                 onlineOrder.WarehouseId,
                 null,
-                [new OrderItemRequest(sale.ProductId, 1m)]));
+                [new OrderItemRequest(sale.ProductId, 1m)],
+                CheckoutRequestId: Guid.NewGuid()));
         Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
         var order = await createResponse.Content.ReadFromJsonAsync<OrderResponse>();
         Assert.NotNull(order);

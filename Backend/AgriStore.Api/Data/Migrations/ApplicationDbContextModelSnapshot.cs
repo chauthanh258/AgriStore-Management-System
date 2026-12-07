@@ -558,6 +558,13 @@ namespace AgriStore.Api.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("CheckoutRequestHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid?>("CheckoutRequestId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Code")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -582,12 +589,36 @@ namespace AgriStore.Api.Data.Migrations
                     b.Property<Guid?>("ShippingAddressId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("ShippingDetailAddress")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("ShippingDistrict")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<decimal>("ShippingFee")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
 
                     b.Property<Guid?>("ShippingMethodId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("ShippingPhone")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("ShippingProvince")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("ShippingReceiverName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ShippingWard")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -624,6 +655,10 @@ namespace AgriStore.Api.Data.Migrations
                     b.HasIndex("UserId");
 
                     b.HasIndex("OrderDate", "Id");
+
+                    b.HasIndex("UserId", "CheckoutRequestId")
+                        .IsUnique()
+                        .HasFilter("\"CheckoutRequestId\" IS NOT NULL");
 
                     b.HasIndex("Status", "OrderDate", "Id");
 

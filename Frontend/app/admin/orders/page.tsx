@@ -531,6 +531,10 @@ export default function OrdersPage() {
                   </div>
                 )
               )}
+              <div className="border-t pt-3">
+                <h3 className="font-bold">Ghi chú</h3>
+                <p className="text-sm text-[#66736a]">{selectedOrder.note || "Không có ghi chú."}</p>
+              </div>
             </section>
             ) : (
             <section id="delivery-panel" className="space-y-3 rounded-lg border border-[#e7eee4] p-3">

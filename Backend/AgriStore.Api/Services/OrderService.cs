@@ -1,4 +1,7 @@
 using System.Data;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using AgriStore.Api.Data;
 using AgriStore.Api.Domain.Entities;
 using AgriStore.Api.DTOs.Inventories;
@@ -65,13 +68,11 @@ public sealed class OrderService(
 
     public async Task<OrderListResponse> GetCustomerOrdersAsync(
         Guid userId,
-        int page,
-        int pageSize,
-        CancellationToken cancellationToken,
-        Guid? orderId = null)
+        AccountOrderListQuery query,
+        CancellationToken cancellationToken)
     {
-        page = Math.Max(page, 1);
-        pageSize = Math.Clamp(pageSize, 1, MaxPageSize);
+        var page = Math.Max(query.Page, 1);
+        var pageSize = Math.Clamp(query.PageSize, 1, MaxPageSize);
 
         var customerId = await dbContext.Customers
             .AsNoTracking()
@@ -84,9 +85,28 @@ public sealed class OrderService(
             .Where(order =>
                 order.UserId == userId ||
                 (customerId.HasValue && order.CustomerId == customerId.Value));
-        if (orderId.HasValue)
+
+        if (query.OrderId.HasValue)
         {
-            ordersQuery = ordersQuery.Where(order => order.Id == orderId.Value);
+            ordersQuery = ordersQuery.Where(order => order.Id == query.OrderId.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.Search))
+        {
+            var search = query.Search.Trim();
+            ordersQuery = ordersQuery.Where(order =>
+                order.Code.Contains(search) ||
+                dbContext.OrderDetails.Any(detail =>
+                    detail.OrderId == order.Id &&
+                    dbContext.Products.Any(product =>
+                        product.Id == detail.ProductId &&
+                        product.Name.Contains(search))));
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.Status))
+        {
+            var status = query.Status.Trim();
+            ordersQuery = ordersQuery.Where(order => order.Status == status);
         }
 
         return await BuildOrderListResponseAsync(
@@ -94,6 +114,135 @@ public sealed class OrderService(
             page,
             pageSize,
             cancellationToken);
+    }
+
+    public async Task<CustomerOrderDetailResponse?> GetCustomerOrderDetailsAsync(
+        Guid userId,
+        Guid orderId,
+        CancellationToken cancellationToken)
+    {
+        var customerId = await dbContext.Customers
+            .AsNoTracking()
+            .Where(customer => customer.UserId == userId)
+            .Select(customer => (Guid?)customer.Id)
+            .SingleOrDefaultAsync(cancellationToken);
+
+        var order = await dbContext.Orders
+            .AsNoTracking()
+            .SingleOrDefaultAsync(
+                item => item.Id == orderId &&
+                        (item.UserId == userId ||
+                         (customerId.HasValue && item.CustomerId == customerId.Value)),
+                cancellationToken);
+        if (order is null)
+        {
+            return null;
+        }
+
+        var shippingAddress = order.ShippingReceiverName is null
+            ? null
+            : new CustomerOrderShippingAddressResponse(
+                order.ShippingReceiverName,
+                order.ShippingPhone ?? string.Empty,
+                order.ShippingProvince ?? string.Empty,
+                order.ShippingDistrict ?? string.Empty,
+                order.ShippingWard ?? string.Empty,
+                order.ShippingDetailAddress ?? string.Empty);
+        var shippingMethodName = order.ShippingMethodId.HasValue
+            ? await dbContext.ShippingMethods
+                .AsNoTracking()
+                .Where(method => method.Id == order.ShippingMethodId.Value)
+                .Select(method => method.Name)
+                .SingleOrDefaultAsync(cancellationToken)
+            : null;
+        var payment = await dbContext.Payments
+            .AsNoTracking()
+            .SingleOrDefaultAsync(item => item.OrderId == order.Id, cancellationToken);
+        var delivery = await dbContext.Deliveries
+            .AsNoTracking()
+            .SingleOrDefaultAsync(item => item.OrderId == order.Id, cancellationToken);
+
+        return new CustomerOrderDetailResponse(
+            await MapOrderAsync(order, cancellationToken),
+            shippingAddress,
+            shippingMethodName,
+            payment is null
+                ? null
+                : new CustomerOrderPaymentResponse(
+                    payment.PaymentMethod,
+                    payment.Amount,
+                    payment.Status,
+                    payment.PaidAt.HasValue
+                        ? new DateTimeOffset(DateTime.SpecifyKind(payment.PaidAt.Value, DateTimeKind.Utc))
+                        : null),
+            delivery is null
+                ? null
+                : new CustomerOrderDeliveryResponse(
+                    delivery.TrackingCode,
+                    delivery.ShipperName,
+                    delivery.ShipperPhone,
+                    delivery.Status,
+                    delivery.ShippedAt.HasValue
+                        ? new DateTimeOffset(DateTime.SpecifyKind(delivery.ShippedAt.Value, DateTimeKind.Utc))
+                        : null,
+                    delivery.DeliveredAt.HasValue
+                        ? new DateTimeOffset(DateTime.SpecifyKind(delivery.DeliveredAt.Value, DateTimeKind.Utc))
+                        : null));
+    }
+
+    public async Task<CheckoutQuoteResponse> GetCheckoutQuoteAsync(
+        Guid userId,
+        CheckoutQuoteRequest request,
+        CancellationToken cancellationToken)
+    {
+        var customerId = await dbContext.Customers
+            .AsNoTracking()
+            .Where(customer => customer.UserId == userId)
+            .Select(customer => (Guid?)customer.Id)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (!customerId.HasValue)
+        {
+            throw new ArgumentException("Tài khoản chưa có hồ sơ khách hàng.");
+        }
+
+        var warehouseId = await ResolveWarehouseIdAsync(null, cancellationToken);
+        var shippingFee = await ValidateOnlineInformationAsync(
+            customerId.Value,
+            request.ShippingAddressId,
+            request.ShippingMethodId,
+            cancellationToken);
+        var details = await BuildOrderDetailsAsync(Guid.Empty, request.Items, cancellationToken);
+        await EnsureAvailableStockAsync(warehouseId, details, cancellationToken);
+
+        var subTotal = details.Sum(item => item.TotalPrice);
+        var (coupon, discountAmount) = await CalculateCouponDiscountAsync(
+            request.CouponCode,
+            subTotal,
+            cancellationToken);
+        var productIds = details.Select(item => item.ProductId).ToArray();
+        var products = await dbContext.Products
+            .AsNoTracking()
+            .Where(product => productIds.Contains(product.Id))
+            .ToDictionaryAsync(product => product.Id, cancellationToken);
+
+        return new CheckoutQuoteResponse(
+            details.Select(item =>
+            {
+                var product = products[item.ProductId];
+                return new CheckoutQuoteItemResponse(
+                    product.Id,
+                    product.Code,
+                    product.Name,
+                    item.Quantity,
+                    item.UnitPrice,
+                    item.TotalPrice);
+            }).ToArray(),
+            subTotal,
+            coupon?.Id,
+            coupon?.Code,
+            discountAmount,
+            shippingFee,
+            subTotal - discountAmount + shippingFee);
     }
 
     public async Task<OrderResponse?> GetByIdAsync(
@@ -131,11 +280,24 @@ public sealed class OrderService(
         Guid? createdByUserId,
         CancellationToken cancellationToken)
     {
+        if (request.CheckoutRequestId == Guid.Empty)
+        {
+            throw new ArgumentException("Mã yêu cầu đặt hàng không hợp lệ.");
+        }
+
         if (request.ShippingAddressId == Guid.Empty ||
             request.ShippingMethodId == Guid.Empty)
         {
             throw new ArgumentException(
                 "Đơn online phải có khách hàng, địa chỉ và phương thức giao hàng.");
+        }
+
+        if (!string.Equals(
+                request.PaymentMethod,
+                "CashOnDelivery",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException("Hiện chỉ hỗ trợ thanh toán khi nhận hàng (COD).");
         }
 
         if (!createdByUserId.HasValue)
@@ -154,16 +316,58 @@ public sealed class OrderService(
             throw new ArgumentException("Tài khoản chưa có hồ sơ khách hàng.");
         }
 
-        return await CreateAsync(
-            customerId.Value,
-            request.WarehouseId,
-            request.ShippingAddressId,
-            request.ShippingMethodId,
-            request.Note,
-            request.Items,
-            "Pending",
-            createdByUserId,
-            cancellationToken);
+        var checkoutRequestHash = CalculateCheckoutRequestHash(
+            createdByUserId.Value,
+            request);
+        var existingOrder = await dbContext.Orders
+            .AsNoTracking()
+            .SingleOrDefaultAsync(
+                order => order.UserId == createdByUserId.Value &&
+                         order.CheckoutRequestId == request.CheckoutRequestId,
+                cancellationToken);
+        if (existingOrder is not null)
+        {
+            return await MapIdempotentOrderAsync(
+                existingOrder,
+                checkoutRequestHash,
+                cancellationToken);
+        }
+
+        try
+        {
+            return await CreateAsync(
+                customerId.Value,
+                request.WarehouseId,
+                request.ShippingAddressId,
+                request.ShippingMethodId,
+                request.Note,
+                request.Items,
+                "Pending",
+                createdByUserId,
+                cancellationToken,
+                request.CouponCode,
+                createCodPayment: true,
+                checkoutRequestId: request.CheckoutRequestId,
+                checkoutRequestHash: checkoutRequestHash);
+        }
+        catch (DbUpdateException)
+        {
+            var concurrentOrder = await dbContext.Orders
+                .AsNoTracking()
+                .SingleOrDefaultAsync(
+                    order => order.UserId == createdByUserId.Value &&
+                             order.CheckoutRequestId == request.CheckoutRequestId,
+                    cancellationToken);
+            if (concurrentOrder is null)
+            {
+                throw;
+            }
+
+            return await MapIdempotentOrderAsync(
+                concurrentOrder,
+                checkoutRequestHash,
+                cancellationToken);
+        }
     }
 
     public async Task<OrderResponse?> UpdateAsync(
@@ -199,7 +403,6 @@ public sealed class OrderService(
                             order.ShippingMethodId.HasValue;
 
         decimal shippingFee = 0;
-
         if (isOnlineOrder)
         {
             if (!request.CustomerId.HasValue ||
@@ -215,11 +418,23 @@ public sealed class OrderService(
                 request.ShippingAddressId.Value,
                 request.ShippingMethodId.Value,
                 cancellationToken);
+            var shippingAddress = await dbContext.Addresses
+                .AsNoTracking()
+                .SingleAsync(
+                    address => address.Id == request.ShippingAddressId.Value &&
+                               address.CustomerId == request.CustomerId.Value,
+                    cancellationToken);
 
             order.CustomerId = request.CustomerId;
             order.WarehouseId = await ResolveWarehouseIdAsync(request.WarehouseId, cancellationToken);
             order.ShippingAddressId = request.ShippingAddressId;
             order.ShippingMethodId = request.ShippingMethodId;
+            order.ShippingReceiverName = shippingAddress.ReceiverName;
+            order.ShippingPhone = shippingAddress.Phone;
+            order.ShippingProvince = shippingAddress.Province;
+            order.ShippingDistrict = shippingAddress.District;
+            order.ShippingWard = shippingAddress.Ward;
+            order.ShippingDetailAddress = shippingAddress.DetailAddress;
         }
         else
         {
@@ -236,6 +451,12 @@ public sealed class OrderService(
             order.WarehouseId = await ResolveWarehouseIdAsync(request.WarehouseId, cancellationToken);
             order.ShippingAddressId = null;
             order.ShippingMethodId = null;
+            order.ShippingReceiverName = null;
+            order.ShippingPhone = null;
+            order.ShippingProvince = null;
+            order.ShippingDistrict = null;
+            order.ShippingWard = null;
+            order.ShippingDetailAddress = null;
         }
 
         var details = await BuildOrderDetailsAsync(
@@ -458,47 +679,13 @@ public sealed class OrderService(
                 "Không thể áp dụng mã giảm giá sau khi đã tạo giao dịch thanh toán.");
         }
 
-        var code = request.Code.Trim();
-        var coupon = await dbContext.Coupons
-            .SingleOrDefaultAsync(
-                item => item.Code.ToUpper() == code.ToUpper(),
-                cancellationToken);
-
-        if (coupon is null || !coupon.IsActive)
+        var (coupon, discountAmount) = await CalculateCouponDiscountAsync(
+            request.Code,
+            order.SubTotal,
+            cancellationToken);
+        if (coupon is null)
         {
-            throw new ArgumentException("Mã giảm giá không tồn tại hoặc đã bị vô hiệu hóa.");
-        }
-
-        var now = DateTime.UtcNow;
-
-        if (now < coupon.StartDate || now > coupon.EndDate)
-        {
-            throw new ArgumentException("Mã giảm giá chưa có hiệu lực hoặc đã hết hạn.");
-        }
-
-        if (coupon.MinOrderAmount.HasValue && order.SubTotal < coupon.MinOrderAmount.Value)
-        {
-            throw new ArgumentException(
-                $"Đơn hàng chưa đạt giá trị tối thiểu {coupon.MinOrderAmount.Value:0.##}.");
-        }
-
-        var discountAmount = coupon.DiscountType.ToUpperInvariant() switch
-        {
-            "PERCENT" => order.SubTotal * coupon.DiscountValue / 100m,
-            "FIXED" => coupon.DiscountValue,
-            _ => throw new ArgumentException("Loại giảm giá của mã không được hỗ trợ.")
-        };
-
-        if (coupon.MaxDiscount.HasValue)
-        {
-            discountAmount = Math.Min(discountAmount, coupon.MaxDiscount.Value);
-        }
-
-        discountAmount = Math.Clamp(discountAmount, 0m, order.SubTotal);
-
-        if (coupon.UsageLimit.HasValue && coupon.UsedCount >= coupon.UsageLimit.Value)
-        {
-            throw new ArgumentException("Mã giảm giá đã hết lượt sử dụng.");
+            throw new ArgumentException("Mã giảm giá không hợp lệ.");
         }
 
         coupon.UsedCount++;
@@ -512,6 +699,46 @@ public sealed class OrderService(
         return await MapOrderAsync(order, cancellationToken);
     }
 
+    private async Task<OrderResponse> MapIdempotentOrderAsync(
+        Order order,
+        string requestHash,
+        CancellationToken cancellationToken)
+    {
+        if (!string.Equals(
+                order.CheckoutRequestHash,
+                requestHash,
+                StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                "Mã yêu cầu này đã được sử dụng cho nội dung đơn hàng khác.");
+        }
+
+        return await MapOrderAsync(order, cancellationToken);
+    }
+
+    private static string CalculateCheckoutRequestHash(
+        Guid userId,
+        CreateOnlineOrderRequest request)
+    {
+        var payload = JsonSerializer.Serialize(new
+        {
+            UserId = userId,
+            request.ShippingAddressId,
+            request.ShippingMethodId,
+            request.WarehouseId,
+            Note = CleanText(request.Note),
+            CouponCode = request.CouponCode?.Trim().ToUpperInvariant(),
+            PaymentMethod = "CashOnDelivery",
+            Items = request.Items
+                .OrderBy(item => item.ProductId)
+                .ThenBy(item => item.Quantity)
+                .Select(item => new { item.ProductId, item.Quantity })
+                .ToArray()
+        });
+
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(payload)));
+    }
+
     private async Task<OrderResponse> CreateAsync(
         Guid? customerId,
         Guid? warehouseId,
@@ -521,11 +748,19 @@ public sealed class OrderService(
         IReadOnlyCollection<OrderItemRequest> items,
         string status,
         Guid? createdByUserId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? couponCode = null,
+        bool createCodPayment = false,
+        Guid? checkoutRequestId = null,
+        string? checkoutRequestHash = null)
     {
+        await using var transaction = await dbContext.Database
+            .BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+
         await ValidateCustomerAsync(customerId, cancellationToken);
 
         var shippingFee = 0m;
+        Address? shippingAddress = null;
 
         if (shippingAddressId.HasValue || shippingMethodId.HasValue)
         {
@@ -542,6 +777,12 @@ public sealed class OrderService(
                 shippingAddressId.Value,
                 shippingMethodId.Value,
                 cancellationToken);
+            shippingAddress = await dbContext.Addresses
+                .AsNoTracking()
+                .SingleAsync(
+                    address => address.Id == shippingAddressId.Value &&
+                               address.CustomerId == customerId.Value,
+                    cancellationToken);
         }
 
         var order = new Order
@@ -555,6 +796,14 @@ public sealed class OrderService(
             Status = status,
             ShippingAddressId = shippingAddressId,
             ShippingMethodId = shippingMethodId,
+            CheckoutRequestId = checkoutRequestId,
+            CheckoutRequestHash = checkoutRequestHash,
+            ShippingReceiverName = shippingAddress?.ReceiverName,
+            ShippingPhone = shippingAddress?.Phone,
+            ShippingProvince = shippingAddress?.Province,
+            ShippingDistrict = shippingAddress?.District,
+            ShippingWard = shippingAddress?.Ward,
+            ShippingDetailAddress = shippingAddress?.DetailAddress,
             Note = CleanText(note),
             DiscountAmount = 0,
             ShippingFee = shippingFee
@@ -566,11 +815,21 @@ public sealed class OrderService(
             cancellationToken);
 
         order.SubTotal = details.Sum(item => item.TotalPrice);
-        order.TotalAmount = order.SubTotal + order.ShippingFee;
+        if (!string.IsNullOrWhiteSpace(couponCode))
+        {
+            var (coupon, discountAmount) = await CalculateCouponDiscountAsync(
+                couponCode,
+                order.SubTotal,
+                cancellationToken);
+            if (coupon is not null)
+            {
+                coupon.UsedCount++;
+                order.CouponId = coupon.Id;
+                order.DiscountAmount = discountAmount;
+            }
+        }
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(
-            IsolationLevel.Serializable,
-            cancellationToken);
+        order.TotalAmount = order.SubTotal - order.DiscountAmount + order.ShippingFee;
 
         if (status == "Pending")
         {
@@ -584,6 +843,18 @@ public sealed class OrderService(
 
         dbContext.Orders.Add(order);
         dbContext.OrderDetails.AddRange(details);
+        if (createCodPayment)
+        {
+            dbContext.Payments.Add(new Payment
+            {
+                Id = Guid.NewGuid(),
+                OrderId = order.Id,
+                PaymentMethod = "CashOnDelivery",
+                Amount = order.TotalAmount,
+                Status = "Pending",
+                Notes = null
+            });
+        }
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
@@ -845,6 +1116,84 @@ public sealed class OrderService(
         }
     }
 
+    private async Task EnsureAvailableStockAsync(
+        Guid warehouseId,
+        IReadOnlyCollection<OrderDetail> details,
+        CancellationToken cancellationToken)
+    {
+        var productIds = details.Select(item => item.ProductId).ToArray();
+        var productNames = await dbContext.Products
+            .AsNoTracking()
+            .Where(product => productIds.Contains(product.Id))
+            .ToDictionaryAsync(product => product.Id, product => product.Name, cancellationToken);
+        var inventories = await dbContext.Inventories
+            .AsNoTracking()
+            .Where(item => item.WarehouseId == warehouseId &&
+                           productIds.Contains(item.ProductId))
+            .ToDictionaryAsync(item => item.ProductId, cancellationToken);
+
+        foreach (var detail in details)
+        {
+            if (!inventories.TryGetValue(detail.ProductId, out var inventory) ||
+                inventory.Quantity - inventory.ReservedQuantity < detail.Quantity)
+            {
+                throw new InvalidOperationException(
+                    $"Sản phẩm {productNames.GetValueOrDefault(detail.ProductId, detail.ProductId.ToString())} không đủ tồn khả dụng trong kho.");
+            }
+        }
+    }
+
+    private async Task<(Coupon? Coupon, decimal DiscountAmount)> CalculateCouponDiscountAsync(
+        string? code,
+        decimal subTotal,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(code))
+        {
+            return (null, 0m);
+        }
+
+        var normalizedCode = code.Trim().ToUpperInvariant();
+        var coupon = await dbContext.Coupons
+            .SingleOrDefaultAsync(
+                item => item.Code.ToUpper() == normalizedCode,
+                cancellationToken);
+        if (coupon is null || !coupon.IsActive)
+        {
+            throw new ArgumentException("Mã giảm giá không tồn tại hoặc đã bị vô hiệu hóa.");
+        }
+
+        var now = DateTime.UtcNow;
+        if (now < coupon.StartDate || now > coupon.EndDate)
+        {
+            throw new ArgumentException("Mã giảm giá chưa có hiệu lực hoặc đã hết hạn.");
+        }
+
+        if (coupon.MinOrderAmount.HasValue && subTotal < coupon.MinOrderAmount.Value)
+        {
+            throw new ArgumentException(
+                $"Đơn hàng chưa đạt giá trị tối thiểu {coupon.MinOrderAmount.Value:0.##}.");
+        }
+
+        if (coupon.UsageLimit.HasValue && coupon.UsedCount >= coupon.UsageLimit.Value)
+        {
+            throw new ArgumentException("Mã giảm giá đã hết lượt sử dụng.");
+        }
+
+        var discountAmount = coupon.DiscountType.ToUpperInvariant() switch
+        {
+            "PERCENT" => subTotal * coupon.DiscountValue / 100m,
+            "FIXED" => coupon.DiscountValue,
+            _ => throw new ArgumentException("Loại giảm giá của mã không được hỗ trợ.")
+        };
+        if (coupon.MaxDiscount.HasValue)
+        {
+            discountAmount = Math.Min(discountAmount, coupon.MaxDiscount.Value);
+        }
+
+        return (coupon, Math.Clamp(discountAmount, 0m, subTotal));
+    }
+
     private async Task<decimal> ValidateOnlineInformationAsync(
         Guid customerId,
         Guid shippingAddressId,
@@ -899,8 +1248,11 @@ public sealed class OrderService(
                 detail.Discount,
                 detail.TotalPrice))
             .ToListAsync(cancellationToken);
+        var payment = await dbContext.Payments
+            .AsNoTracking()
+            .SingleOrDefaultAsync(item => item.OrderId == order.Id, cancellationToken);
 
-        return MapOrder(order, details);
+        return MapOrder(order, details, payment);
     }
 
     private async Task<OrderListResponse> BuildOrderListResponseAsync(
@@ -948,10 +1300,15 @@ public sealed class OrderService(
                 group => (IReadOnlyCollection<OrderDetailResponse>)group
                     .Select(item => item.Response)
                     .ToArray());
+        var paymentsByOrder = await dbContext.Payments
+            .AsNoTracking()
+            .Where(payment => orderIds.Contains(payment.OrderId))
+            .ToDictionaryAsync(payment => payment.OrderId, cancellationToken);
         var responses = orders
             .Select(order => MapOrder(
                 order,
-                detailsByOrder.GetValueOrDefault(order.Id) ?? Array.Empty<OrderDetailResponse>()))
+                detailsByOrder.GetValueOrDefault(order.Id) ?? Array.Empty<OrderDetailResponse>(),
+                paymentsByOrder.GetValueOrDefault(order.Id)))
             .ToArray();
 
         return new OrderListResponse(
@@ -964,7 +1321,8 @@ public sealed class OrderService(
 
     private static OrderResponse MapOrder(
         Order order,
-        IReadOnlyCollection<OrderDetailResponse> details)
+        IReadOnlyCollection<OrderDetailResponse> details,
+        Payment? payment = null)
     {
         return new OrderResponse(
             order.Id,
@@ -982,7 +1340,9 @@ public sealed class OrderService(
             order.TotalAmount,
             order.Note,
             order.CouponId,
-            details);
+            details,
+            payment?.PaymentMethod,
+            payment?.Status);
     }
 
     private static bool CanChangeStatus(string currentStatus, string nextStatus)

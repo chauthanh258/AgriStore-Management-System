@@ -65,6 +65,16 @@ const navigationItems: Array<{ id: AccountSection; label: string; icon: string; 
   { id: "orders", label: "Đơn hàng của tôi", icon: "▣", hash: "don-hang" }
 ];
 
+const orderStatusFilters = [
+  { value: "", label: "Tất cả" },
+  { value: "Pending", label: "Chờ xác nhận" },
+  { value: "Confirmed", label: "Đã xác nhận" },
+  { value: "Processing", label: "Đang xử lý" },
+  { value: "Shipping", label: "Đang giao" },
+  { value: "Completed", label: "Hoàn thành" },
+  { value: "Cancelled", label: "Đã hủy" }
+];
+
 function messageFromError(error: unknown) {
   if (isAxiosError<ProblemDetails>(error)) {
     return error.response?.data?.detail ??
@@ -118,6 +128,19 @@ function orderStatusLabel(status: string) {
   return labels[status] ?? status;
 }
 
+function orderStatusClass(status: string) {
+  if (["Completed", "Delivered"].includes(status)) {
+    return "bg-emerald-100 text-emerald-800";
+  }
+  if (status === "Cancelled") {
+    return "bg-red-100 text-red-700";
+  }
+  if (["Shipping", "Shipped"].includes(status)) {
+    return "bg-blue-100 text-blue-800";
+  }
+  return "bg-amber-100 text-amber-800";
+}
+
 export default function AccountPage() {
   const { session, loading: authLoading, logout, updateSession } = useAuth();
   const userId = session?.userId;
@@ -149,11 +172,14 @@ export default function AccountPage() {
   const [ordersLoadedKey, setOrdersLoadedKey] = useState<string | null>(null);
   const [orderPage, setOrderPage] = useState(1);
   const [deepLinkOrderId, setDeepLinkOrderId] = useState<string | null>(null);
+  const [orderStatusFilter, setOrderStatusFilter] = useState("");
+  const [orderSearchInput, setOrderSearchInput] = useState("");
+  const [orderSearch, setOrderSearch] = useState("");
 
   const [logoutError, setLogoutError] = useState("");
   const profileLoading = Boolean(userId && profileLoadedUserId !== userId);
   const addressesLoading = Boolean(userId && addressesLoadedUserId !== userId);
-  const ordersQueryKey = `${userId}:${orderPage}:${deepLinkOrderId ?? ""}`;
+  const ordersQueryKey = `${userId}:${orderPage}:${deepLinkOrderId ?? ""}:${orderStatusFilter}:${orderSearch}`;
   const ordersLoading = Boolean(userId && ordersLoadedKey !== ordersQueryKey);
 
   useRealtimeEvents("OrderStatusChanged", (event: { orderId: string; status: string }) => {
@@ -181,6 +207,17 @@ export default function AccountPage() {
     window.addEventListener("hashchange", syncSection);
     return () => window.removeEventListener("hashchange", syncSection);
   }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const nextSearch = orderSearchInput.trim();
+      if (nextSearch !== orderSearch) {
+        setOrderSearch(nextSearch);
+        setOrderPage(1);
+      }
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [orderSearch, orderSearchInput]);
 
   useEffect(() => {
     if (authLoading || !userId) {
@@ -229,7 +266,9 @@ export default function AccountPage() {
     void getAccountOrders({
       page: deepLinkOrderId ? 1 : orderPage,
       pageSize: 10,
-      orderId: deepLinkOrderId ?? undefined
+      orderId: deepLinkOrderId ?? undefined,
+      search: deepLinkOrderId ? undefined : orderSearch || undefined,
+      status: deepLinkOrderId ? undefined : orderStatusFilter || undefined
     })
       .then((result) => {
         if (!active) return;
@@ -246,7 +285,15 @@ export default function AccountPage() {
     return () => {
       active = false;
     };
-  }, [authLoading, deepLinkOrderId, orderPage, ordersQueryKey, userId]);
+  }, [
+    authLoading,
+    deepLinkOrderId,
+    orderPage,
+    orderSearch,
+    orderStatusFilter,
+    ordersQueryKey,
+    userId
+  ]);
 
   function clearOrderDeepLink() {
     setDeepLinkOrderId(null);
@@ -708,11 +755,11 @@ export default function AccountPage() {
 
             {section === "orders" && (
               <div id="don-hang">
-                <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
+                <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <h2 className="text-lg font-bold text-[var(--deep)]">Lịch sử đơn hàng</h2>
                     <p className="mt-1 text-sm text-[var(--muted)]">
-                      Danh sách đơn hàng đã đặt bằng tài khoản của bạn.
+                      Theo dõi trạng thái và xem chi tiết các đơn bạn đã đặt.
                     </p>
                   </div>
                   {deepLinkOrderId && (
@@ -725,6 +772,35 @@ export default function AccountPage() {
                     </button>
                   )}
                 </div>
+                <div className="mb-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+                  <label className="relative">
+                    <span className="sr-only">Tìm theo mã đơn hoặc sản phẩm</span>
+                    <input
+                      type="search"
+                      value={orderSearchInput}
+                      onChange={(event) => {
+                        setOrderSearchInput(event.target.value);
+                        setDeepLinkOrderId(null);
+                      }}
+                      placeholder="Tìm mã đơn hoặc tên sản phẩm..."
+                      className="w-full rounded-xl border border-[var(--line)] bg-white px-4 py-3 text-sm outline-none focus:border-[var(--green)]"
+                    />
+                  </label>
+                  <select
+                    aria-label="Lọc trạng thái đơn hàng"
+                    value={orderStatusFilter}
+                    onChange={(event) => {
+                      setOrderStatusFilter(event.target.value);
+                      setOrderPage(1);
+                      setDeepLinkOrderId(null);
+                    }}
+                    className="rounded-xl border border-[var(--line)] bg-white px-3 py-3 text-sm outline-none focus:border-[var(--green)]"
+                  >
+                    {orderStatusFilters.map((filter) => (
+                      <option key={filter.value || "all"} value={filter.value}>{filter.label}</option>
+                    ))}
+                  </select>
+                </div>
                 {ordersError && (
                   <p role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">
                     {ordersError}
@@ -735,31 +811,53 @@ export default function AccountPage() {
                 ) : orders && orders.items.length > 0 ? (
                   <div className="space-y-3">
                     {orders.items.map((order) => (
-                      <article key={order.id} className="rounded-lg border border-[var(--line)] p-4">
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div>
-                            <h3 className="font-bold text-[var(--deep)]">{order.code}</h3>
-                            <p className="mt-1 text-xs text-[var(--muted)]">
+                      <article key={order.id} className="overflow-hidden rounded-xl border border-[var(--line)] bg-white">
+                        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#f7faf5] px-4 py-3 sm:px-5">
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                            <h3 className="font-extrabold text-[var(--deep)]">{order.code}</h3>
+                            <p className="text-xs text-[var(--muted)]">
                               {new Date(order.orderDate).toLocaleString("vi-VN")}
                             </p>
                           </div>
-                          <span className="rounded-full bg-[#fff1c9] px-3 py-1 text-xs font-semibold text-[#9a5a00]">
+                          <span className={`rounded-full px-3 py-1 text-xs font-bold ${orderStatusClass(order.status)}`}>
                             {orderStatusLabel(order.status)}
                           </span>
                         </div>
-                        {order.details.length > 0 && (
-                          <ul className="mt-3 space-y-1 border-t border-[var(--line)] pt-3 text-xs text-[var(--muted)]">
-                            {order.details.map((detail) => (
-                              <li key={detail.id} className="flex justify-between gap-3">
-                                <span>{detail.productName} × {detail.quantity}</span>
-                                <span className="shrink-0">{formatCurrency(detail.totalPrice)}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                        <div className="mt-3 flex justify-between border-t border-[var(--line)] pt-3 text-sm">
-                          <span className="text-[var(--muted)]">Tổng thanh toán</span>
-                          <strong className="text-[var(--green)]">{formatCurrency(order.totalAmount)}</strong>
+                        <div className="px-4 sm:px-5">
+                          {order.details.length > 0 && (
+                            <ul className="space-y-2 py-4 text-xs text-[var(--muted)]">
+                              {order.details.slice(0, 3).map((detail) => (
+                                <li key={detail.id} className="flex justify-between gap-3">
+                                  <span className="min-w-0">
+                                    <span className="font-semibold text-[var(--ink)]">{detail.productName}</span>
+                                    <span className="ml-1">× {detail.quantity}</span>
+                                  </span>
+                                  <span className="shrink-0">{formatCurrency(detail.totalPrice)}</span>
+                                </li>
+                              ))}
+                              {order.details.length > 3 && (
+                                <li className="text-[11px] text-[var(--muted)]">
+                                  Còn {order.details.length - 3} sản phẩm khác
+                                </li>
+                              )}
+                            </ul>
+                          )}
+                          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--line)] py-3">
+                            <div>
+                              <p className="text-[11px] text-[var(--muted)]">
+                                {order.paymentMethod === "CashOnDelivery" ? "Thanh toán khi nhận hàng (COD)" : order.paymentMethod ?? "Chưa có thông tin thanh toán"}
+                                {order.paymentStatus && ` · ${order.paymentStatus === "Pending" ? "Chưa thanh toán" : order.paymentStatus === "Paid" ? "Đã thanh toán" : order.paymentStatus}`}
+                              </p>
+                              <p className="mt-1 text-xs text-[var(--muted)]">Tổng thanh toán</p>
+                              <strong className="text-base text-[var(--green)]">{formatCurrency(order.totalAmount)}</strong>
+                            </div>
+                            <Link
+                              href={`/tai-khoan/don-hang/${encodeURIComponent(order.id)}`}
+                              className="inline-flex items-center rounded-lg bg-[var(--green)] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-[var(--deep)]"
+                            >
+                              Xem chi tiết <span className="ml-2" aria-hidden="true">→</span>
+                            </Link>
+                          </div>
                         </div>
                       </article>
                     ))}
@@ -789,7 +887,9 @@ export default function AccountPage() {
                   </div>
                 ) : (
                   <p className="rounded-lg bg-[#f5f8f3] p-4 text-sm text-[var(--muted)]">
-                    Bạn chưa có đơn hàng nào.
+                    {orderSearch || orderStatusFilter
+                      ? "Không tìm thấy đơn hàng phù hợp với bộ lọc."
+                      : "Bạn chưa có đơn hàng nào."}
                   </p>
                 )}
               </div>

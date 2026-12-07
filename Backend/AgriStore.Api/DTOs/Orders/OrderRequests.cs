@@ -22,7 +22,6 @@ public sealed record CreatePosOrderRequest(
 );
 
 public sealed record CreateOnlineOrderRequest(
-    Guid CustomerId,
     Guid ShippingAddressId,
     Guid ShippingMethodId,
     Guid? WarehouseId,
@@ -32,7 +31,36 @@ public sealed record CreateOnlineOrderRequest(
 
     [param: Required(ErrorMessage = "Đơn hàng phải có ít nhất một sản phẩm.")]
     [param: MinLength(1, ErrorMessage = "Đơn hàng phải có ít nhất một sản phẩm.")]
-    IReadOnlyCollection<OrderItemRequest> Items
+    IReadOnlyCollection<OrderItemRequest> Items,
+
+    [param: StringLength(50)]
+    string? CouponCode = null,
+
+    [param: Required(ErrorMessage = "Phương thức thanh toán là bắt buộc.")]
+    [param: RegularExpression("(?i)^CashOnDelivery$", ErrorMessage = "Hiện chỉ hỗ trợ thanh toán khi nhận hàng (COD).")]
+    string PaymentMethod = "CashOnDelivery",
+
+    Guid CheckoutRequestId = default
+);
+
+public sealed record CheckoutQuoteRequest(
+    Guid ShippingAddressId,
+    Guid ShippingMethodId,
+
+    [param: Required(ErrorMessage = "Đơn hàng phải có ít nhất một sản phẩm.")]
+    [param: MinLength(1, ErrorMessage = "Đơn hàng phải có ít nhất một sản phẩm.")]
+    IReadOnlyCollection<OrderItemRequest> Items,
+
+    [param: StringLength(50)]
+    string? CouponCode
+);
+
+public sealed record AccountOrderListQuery(
+    int Page = 1,
+    int PageSize = 10,
+    string? Search = null,
+    string? Status = null,
+    Guid? OrderId = null
 );
 
 public sealed record UpdateOrderRequest(
