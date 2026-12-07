@@ -229,10 +229,10 @@ public sealed class ProductInventoryOrderApiTests
         OnlineOrderSeed onlineOrder,
         decimal quantity) =>
         new(
-            onlineOrder.CustomerId,
             onlineOrder.ShippingAddressId,
             onlineOrder.ShippingMethodId,
             onlineOrder.WarehouseId,
             null,
-            [new OrderItemRequest(onlineOrder.ProductId, quantity)]);
+            [new OrderItemRequest(onlineOrder.ProductId, quantity)],
+            CheckoutRequestId: Guid.NewGuid());
 }

@@ -261,6 +261,8 @@ export interface AccountOrder {
   note: string | null;
   couponId: string | null;
   details: AccountOrderDetail[];
+  paymentMethod?: string | null;
+  paymentStatus?: string | null;
 }
 
 export interface AccountOrderListResponse {
@@ -269,6 +271,65 @@ export interface AccountOrderListResponse {
   pageSize: number;
   totalCount: number;
   totalPages: number;
+}
+
+export interface AccountOrderListQuery {
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  status?: string;
+  orderId?: string;
+}
+
+export interface CheckoutQuoteRequest {
+  shippingAddressId: string;
+  shippingMethodId: string;
+  couponCode?: string | null;
+  items: Array<{ productId: string; quantity: number }>;
+}
+
+export interface CheckoutQuoteResponse {
+  items: Array<{
+    productId: string;
+    productCode: string;
+    productName: string;
+    quantity: number;
+    unitPrice: number;
+    totalPrice: number;
+  }>;
+  subTotal: number;
+  couponId: string | null;
+  couponCode: string | null;
+  discountAmount: number;
+  shippingFee: number;
+  totalAmount: number;
+}
+
+export interface CustomerOrderDetailResponse {
+  order: AccountOrder;
+  shippingAddress: {
+    receiverName: string;
+    phone: string;
+    province: string;
+    district: string;
+    ward: string;
+    detailAddress: string;
+  } | null;
+  shippingMethodName: string | null;
+  payment: {
+    paymentMethod: string;
+    amount: number;
+    status: string;
+    paidAt: string | null;
+  } | null;
+  delivery: {
+    trackingCode: string | null;
+    shipperName: string | null;
+    shipperPhone: string | null;
+    status: string;
+    shippedAt: string | null;
+    deliveredAt: string | null;
+  } | null;
 }
 
 export interface OrderDetail {
@@ -298,6 +359,8 @@ export interface Order {
   note: string | null;
   couponId: string | null;
   details: OrderDetail[];
+  paymentMethod?: string | null;
+  paymentStatus?: string | null;
 }
 
 export interface PosOrderRequest {
@@ -550,11 +613,13 @@ export interface ProductQuery {
 }
 
 export interface CreateOnlineOrderRequest {
-  customerId: string;
   shippingAddressId: string;
   shippingMethodId: string;
-  warehouseId: string;
+  warehouseId?: string | null;
   note?: string;
+  couponCode?: string | null;
+  paymentMethod: "CashOnDelivery";
+  checkoutRequestId: string;
   items: Array<{ productId: string; quantity: number }>;
 }
 

@@ -20,7 +20,18 @@ const storageKey = "agristore_cart";
 function readCart(): Cart {
   if (typeof window === "undefined") return {};
   try {
-    return JSON.parse(window.localStorage.getItem(storageKey) ?? "{}") as Cart;
+    const stored: unknown = JSON.parse(window.localStorage.getItem(storageKey) ?? "{}");
+    if (!stored || typeof stored !== "object" || Array.isArray(stored)) return {};
+
+    return Object.fromEntries(
+      Object.entries(stored).filter(
+        ([productId, quantity]) =>
+          productId.trim().length > 0 &&
+          typeof quantity === "number" &&
+          Number.isFinite(quantity) &&
+          quantity > 0
+      )
+    );
   } catch {
     return {};
   }

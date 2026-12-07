@@ -1,5 +1,39 @@
 import { categories, customer, orders, products } from "../data/mock";
-import type { Category, CategoryRequest, CreateOnlineOrderRequest, Order, PaginatedResponse, Product, ProductImage, ProductQuery, ProductRequest, Unit, UnitRequest } from "../types/api";
+import type { Category, CategoryRequest, CheckoutQuoteRequest, CheckoutQuoteResponse, CreateOnlineOrderRequest, Order, PaginatedResponse, Product, ProductImage, ProductQuery, ProductRequest, Unit, UnitRequest } from "../types/api";
+
+const mockOrdersByCheckoutRequestId = new Map<
+  string,
+  { fingerprint: string; order: Order }
+>();
+
+function getMockOrderFingerprint(request: CreateOnlineOrderRequest) {
+  return JSON.stringify({
+    shippingAddressId: request.shippingAddressId,
+    shippingMethodId: request.shippingMethodId,
+    warehouseId: request.warehouseId ?? null,
+    note: request.note ?? null,
+    couponCode: request.couponCode?.trim().toUpperCase() ?? null,
+    paymentMethod: request.paymentMethod,
+    items: [...request.items]
+      .sort((left, right) =>
+        left.productId.localeCompare(right.productId) ||
+        left.quantity - right.quantity
+      )
+      .map(({ productId, quantity }) => ({ productId, quantity }))
+  });
+}
+
+function findMockOrderForRequest(request: CreateOnlineOrderRequest) {
+  const existing = mockOrdersByCheckoutRequestId.get(request.checkoutRequestId);
+  if (!existing) return null;
+
+  const fingerprint = getMockOrderFingerprint(request);
+  if (existing.fingerprint !== fingerprint) {
+    throw new Error("Mã yêu cầu này đã được sử dụng cho nội dung đơn hàng khác.");
+  }
+
+  return existing.order;
+}
 
 export const units: Unit[] = [
   { id: "unit-kg", name: "Kilogram", symbol: "kg", isActive: true },
@@ -167,14 +201,59 @@ export async function mockDeleteProductImage(id: string, imageId: string) {
 }
 
 export async function mockOrder(request: CreateOnlineOrderRequest): Promise<Order> {
+  const existingOrder = findMockOrderForRequest(request);
+  if (existingOrder) return existingOrder;
+
   await new Promise((resolve) => setTimeout(resolve, 450));
+  const concurrentOrder = findMockOrderForRequest(request);
+  if (concurrentOrder) return concurrentOrder;
+
   const details = request.items.map((item) => {
     const product = products.find((candidate) => candidate.id === item.productId)!;
     return { productId: product.id, productCode: product.code, productName: product.name, quantity: item.quantity, unitPrice: product.sellingPrice, discount: 0, totalPrice: product.sellingPrice * item.quantity };
   });
-  const order: Order = { id: `order-${Date.now()}`, code: `AGR-2026-${String(orders.length + 9882)}`, warehouseId: request.warehouseId, customerId: request.customerId, userId: null, orderDate: new Date().toISOString(), status: "Đang xử lý", shippingAddressId: request.shippingAddressId, shippingMethodId: request.shippingMethodId, subTotal: details.reduce((sum, item) => sum + item.totalPrice, 0), discountAmount: 0, shippingFee: 0, totalAmount: details.reduce((sum, item) => sum + item.totalPrice, 0), note: request.note ?? null, couponId: null, details };
+  const subTotal = details.reduce((sum, item) => sum + item.totalPrice, 0);
+  const order: Order = { id: `order-${Date.now()}`, code: `AGR-2026-${String(orders.length + 9882)}`, warehouseId: request.warehouseId ?? null, customerId: null, userId: null, orderDate: new Date().toISOString(), status: "Pending", shippingAddressId: request.shippingAddressId, shippingMethodId: request.shippingMethodId, subTotal, discountAmount: 0, shippingFee: 0, totalAmount: subTotal, note: request.note ?? null, couponId: null, details, paymentMethod: "CashOnDelivery", paymentStatus: "Pending" };
   orders.unshift(order);
+  mockOrdersByCheckoutRequestId.set(request.checkoutRequestId, {
+    fingerprint: getMockOrderFingerprint(request),
+    order
+  });
   return order;
+}
+
+export async function mockCheckoutQuote(
+  request: CheckoutQuoteRequest,
+  shippingFee: number
+): Promise<CheckoutQuoteResponse> {
+  await new Promise((resolve) => setTimeout(resolve, 180));
+  if (request.couponCode?.trim()) {
+    throw new Error("Voucher cần được kiểm tra bởi API. Tắt chế độ mock để áp dụng mã.");
+  }
+
+  const items = request.items.map((item) => {
+    const product = products.find((candidate) => candidate.id === item.productId);
+    if (!product) throw new Error("Không tìm thấy sản phẩm trong dữ liệu mô phỏng.");
+    return {
+      productId: product.id,
+      productCode: product.code,
+      productName: product.name,
+      quantity: item.quantity,
+      unitPrice: product.sellingPrice,
+      totalPrice: product.sellingPrice * item.quantity
+    };
+  });
+  const subTotal = items.reduce((total, item) => total + item.totalPrice, 0);
+
+  return {
+    items,
+    subTotal,
+    couponId: null,
+    couponCode: null,
+    discountAmount: 0,
+    shippingFee,
+    totalAmount: subTotal + shippingFee
+  };
 }
 
 export { categories, customer, orders };

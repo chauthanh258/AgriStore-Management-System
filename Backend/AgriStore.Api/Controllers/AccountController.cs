@@ -65,9 +65,7 @@ public sealed class AccountController(
     [HttpGet("orders")]
     [ProducesResponseType(typeof(OrderListResponse), StatusCodes.Status200OK)]
     public async Task<ActionResult<OrderListResponse>> GetOrders(
-        [FromQuery] int page = 1,
-        [FromQuery] int pageSize = 10,
-        [FromQuery] Guid? orderId = null,
+        [FromQuery] AccountOrderListQuery query,
         CancellationToken cancellationToken = default)
     {
         var userId = GetCurrentUserId();
@@ -75,10 +73,63 @@ public sealed class AccountController(
 
         return Ok(await orderService.GetCustomerOrdersAsync(
             userId.Value,
-            page,
-            pageSize,
-            cancellationToken,
-            orderId));
+            query,
+            cancellationToken));
+    }
+
+    [HttpGet("orders/{orderId:guid}")]
+    [ProducesResponseType(typeof(CustomerOrderDetailResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<CustomerOrderDetailResponse>> GetOrderDetails(
+        Guid orderId,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetCurrentUserId();
+        if (userId is null) return Unauthorized();
+
+        var order = await orderService.GetCustomerOrderDetailsAsync(
+            userId.Value,
+            orderId,
+            cancellationToken);
+        return order is null ? NotFound() : Ok(order);
+    }
+
+    [HttpPost("checkout/quote")]
+    [ProducesResponseType(typeof(CheckoutQuoteResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<CheckoutQuoteResponse>> GetCheckoutQuote(
+        [FromBody] CheckoutQuoteRequest request,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetCurrentUserId();
+        if (userId is null) return Unauthorized();
+
+        try
+        {
+            return Ok(await orderService.GetCheckoutQuoteAsync(
+                userId.Value,
+                request,
+                cancellationToken));
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Title = "Không thể tính báo giá đơn hàng.",
+                Detail = exception.Message,
+                Status = StatusCodes.Status400BadRequest
+            });
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Không thể tính báo giá đơn hàng.",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict
+            });
+        }
     }
 
     [HttpGet("addresses")]

@@ -291,11 +291,22 @@ public class ApplicationDbContext : IdentityDbContext<
             entity.HasKey(item => item.Id);
             entity.Property(item => item.Code).HasMaxLength(50).IsRequired();
             entity.Property(item => item.Status).HasMaxLength(30).IsRequired();
+            entity.Property(item => item.ShippingReceiverName).HasMaxLength(200);
+            entity.Property(item => item.ShippingPhone).HasMaxLength(30);
+            entity.Property(item => item.ShippingProvince).HasMaxLength(100);
+            entity.Property(item => item.ShippingDistrict).HasMaxLength(100);
+            entity.Property(item => item.ShippingWard).HasMaxLength(100);
+            entity.Property(item => item.ShippingDetailAddress).HasMaxLength(500);
+            entity.Property(item => item.CheckoutRequestHash).HasMaxLength(64);
             entity.Property(item => item.SubTotal).HasPrecision(18, 2);
             entity.Property(item => item.DiscountAmount).HasPrecision(18, 2);
             entity.Property(item => item.ShippingFee).HasPrecision(18, 2);
             entity.Property(item => item.TotalAmount).HasPrecision(18, 2);
             entity.HasIndex(item => item.Code).IsUnique();
+            entity.HasIndex(item => item.UserId);
+            entity.HasIndex(item => new { item.UserId, item.CheckoutRequestId })
+                .IsUnique()
+                .HasFilter("\"CheckoutRequestId\" IS NOT NULL");
             entity.HasIndex(item => new { item.OrderDate, item.Id });
             entity.HasIndex(item => new { item.Status, item.OrderDate, item.Id });
             entity.HasOne<Customer>().WithMany().HasForeignKey(item => item.CustomerId).OnDelete(DeleteBehavior.SetNull);
