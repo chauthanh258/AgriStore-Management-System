@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { IconButton, PageHeader, StatusBadge } from "../../../components/admin/admin-ui";
+import { AdminModal, IconButton, PageHeader, StatusBadge } from "../../../components/admin/admin-ui";
 import { customers as mockCustomers } from "../../../data/admin-mock";
 import { products as mockProducts } from "../../../data/mock";
 import { formatCurrency } from "../../../lib/formatters";
@@ -12,9 +12,10 @@ import { getInventories } from "../../../services/inventory/inventory.service";
 import { getWarehouses } from "../../../services/warehouses/warehouse.service";
 import {
   applyOrderCoupon,
-  createPosOrder
+  createPosOrder,
+  previewPosCoupons
 } from "../../../services/orders/admin-order.service";
-import type { Customer, Product } from "../../../types/api";
+import type { CouponPreviewResponse, Customer, Product } from "../../../types/api";
 
 const useMock = process.env.NEXT_PUBLIC_USE_MOCK_API !== "false";
 type PosCustomer = Pick<Customer, "id" | "fullName" | "phone"> & { memberTier?: string };
@@ -35,11 +36,15 @@ export default function PosPage() {
   const [search, setSearch] = useState("");
   const [customerQuery, setCustomerQuery] = useState("");
   const [customerId, setCustomerId] = useState<string | null>(null);
+  const [isOpen, setIsOpen] = useState(false);
   const [message, setMessage] = useState("");
   const [loadError, setLoadError] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<"cash" | "qr" | "card">("cash");
   const [discount, setDiscount] = useState(0);
   const [couponCode, setCouponCode] = useState("");
+  const [couponPreview, setCouponPreview] = useState<CouponPreviewResponse | null>(null);
+  const [couponModalOpen, setCouponModalOpen] = useState(false);
+  const [couponPreviewLoading, setCouponPreviewLoading] = useState(false);
   const [loading, setLoading] = useState(!useMock);
   const [stockLoading, setStockLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -107,20 +112,36 @@ export default function PosPage() {
     () =>
       customerQuery.trim()
         ? customerList.filter((customer) =>
-            `${customer.fullName} ${customer.phone}`
-              .toLowerCase()
-              .includes(customerQuery.trim().toLowerCase())
-          )
+          `${customer.fullName} ${customer.phone}`
+            .toLowerCase()
+            .includes(customerQuery.trim().toLowerCase())
+        )
         : [],
     [customerList, customerQuery]
   );
+
+  const wrapperRef = useRef<HTMLDivElement>(null);
+
+  // Đóng khi click ra ngoài
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
   const subtotal = Object.entries(cart).reduce(
     (sum, [id, quantity]) =>
       sum + (productList.find((item) => item.id === id)?.sellingPrice ?? 0) * quantity,
     0
   );
   const appliedDiscount = useMock ? Math.min(Math.max(0, discount), subtotal) : 0;
-  const total = subtotal - appliedDiscount;
+  const serverDiscount = couponPreview?.couponCode ? couponPreview.discountAmount : 0;
+  const total = subtotal - (useMock ? appliedDiscount : serverDiscount);
   const selectedCustomer = customerList.find((customer) => customer.id === customerId);
   const hasInsufficientStock = !useMock && Object.entries(cart).some(
     ([id, quantity]) => quantity > (availableByProduct[id] ?? 0)
@@ -137,10 +158,11 @@ export default function PosPage() {
 
   function changeQuantity(id: string, delta: number) {
     if (delta > 0 && !useMock &&
-        (cart[id] ?? 0) >= (availableByProduct[id] ?? 0)) {
+      (cart[id] ?? 0) >= (availableByProduct[id] ?? 0)) {
       setMessage("Số lượng trong kho không đủ cho sản phẩm này.");
       return;
     }
+
     setCart((current) => {
       const quantity = (current[id] ?? 0) + delta;
       if (quantity <= 0) {
@@ -150,6 +172,35 @@ export default function PosPage() {
       }
       return { ...current, [id]: quantity };
     });
+  }
+
+  async function openCouponModal() {
+    if (useMock || !warehouseId || !Object.keys(cart).length) return;
+    setCouponModalOpen(true);
+    setCouponPreviewLoading(true);
+    setLoadError("");
+    try {
+      const preview = await previewPosCoupons({
+        warehouseId,
+        couponCode: couponCode.trim() || null,
+        autoApplyBest: !couponCode.trim(),
+        items: Object.entries(cart).map(([productId, quantity]) => ({
+          productId,
+          quantity
+        }))
+      });
+      setCouponPreview(preview);
+    } catch (error: unknown) {
+      setLoadError(error instanceof Error ? error.message : "Không thể tải mã giảm giá.");
+    } finally {
+      setCouponPreviewLoading(false);
+    }
+  }
+
+  function selectCoupon(code: string) {
+    setCouponCode(code);
+    setCouponModalOpen(false);
+    setLoadError("");
   }
 
   async function pay() {
@@ -260,9 +311,42 @@ export default function PosPage() {
         </section>
         <aside className="h-fit rounded-xl border border-[#dfe8dd] bg-white p-4 xl:sticky xl:top-16">
           <div className="mb-4 flex items-center justify-between"><h2 className="font-bold">Đơn đang thu</h2><StatusBadge>{Object.keys(cart).length} sản phẩm</StatusBadge></div>
-          <div className="relative mb-3">
-            <input className="w-full rounded-lg border p-3 text-xs" placeholder="Tìm khách theo tên hoặc số điện thoại..." value={customerQuery} onChange={(event) => { setCustomerQuery(event.target.value); setCustomerId(null); }} />
-            {customerResults.length > 0 && <div className="absolute left-0 right-0 top-full z-10 rounded-lg border bg-white p-1 shadow-lg">{customerResults.map((customer) => <button type="button" key={customer.id} className="block w-full rounded p-2 text-left text-xs hover:bg-[#f2f7ef]" onClick={() => { setCustomerId(customer.id); setCustomerQuery(customer.phone); }}>{customer.fullName} · {customer.phone}</button>)}</div>}
+          <div className="relative mb-3" ref={wrapperRef}>
+            <input
+              className="w-full rounded-lg border p-3 text-xs"
+              placeholder="Tìm khách theo tên hoặc số điện thoại..."
+              value={customerQuery}
+              onChange={(event) => {
+                const value = event.target.value;
+                setCustomerQuery(value);
+                setCustomerId(null);
+                setIsOpen(true); // mở lại khi gõ
+                // Gọi API search ở đây (hoặc debounce)
+              }}
+              onFocus={() => {
+                if (customerResults.length > 0) setIsOpen(true);
+              }}
+            />
+
+            {isOpen && customerResults.length > 0 && (
+              <div className="absolute left-0 right-0 top-full z-10 rounded-lg border bg-white p-1 shadow-lg">
+                {customerResults.map((customer) => (
+                  <button
+                    type="button"
+                    key={customer.id}
+                    className="block w-full rounded p-2 text-left text-xs hover:bg-[#f2f7ef]"
+                    onClick={() => {
+                      setCustomerId(customer.id);
+                      setCustomerQuery(customer.phone); // hoặc fullName tùy bạn muốn
+                      // setCustomerResults([]);          // ← quan trọng: clear list
+                      setIsOpen(false);                // ← đóng dropdown
+                    }}
+                  >
+                    {customer.fullName} · {customer.phone}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
           <div className="mb-4 flex items-center justify-between rounded-lg bg-[#f2f7ef] p-3 text-xs">
             <span>{selectedCustomer ? `${selectedCustomer.fullName}${selectedCustomer.memberTier ? ` · ${selectedCustomer.memberTier}` : ""}` : "Khách vãng lai"}</span>
@@ -279,17 +363,85 @@ export default function PosPage() {
               <input className="mt-1 w-full rounded-lg border p-3 text-xs font-normal" type="number" min={0} max={subtotal} step={1000} value={discount} onChange={(event) => setDiscount(Math.max(0, Number(event.target.value) || 0))} />
             </label>
           ) : (
-            <label className="my-4 block text-xs font-semibold">Mã giảm giá
-              <input className="mt-1 w-full rounded-lg border p-3 text-xs font-normal uppercase" value={couponCode} onChange={(event) => setCouponCode(event.target.value)} placeholder="Nhập mã giảm giá" />
-              <small className="mt-1 block font-normal text-[#66736a]">Mã sẽ được xác nhận khi tạo đơn.</small>
-            </label>
+            <div className="my-4">
+              <button
+                type="button"
+                onClick={() => void openCouponModal()}
+                disabled={!warehouseId || !Object.keys(cart).length || couponPreviewLoading}
+                className="w-full rounded-lg border border-[#006948] bg-[#f2f7ef] p-3 text-left text-xs font-semibold text-[#006948] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {couponCode
+                  ? `Đã chọn mã ${couponCode} · Xem lại`
+                  : "Xem mã giảm giá phù hợp"}
+              </button>
+              <input
+                className="mt-2 w-full rounded-lg border p-3 text-xs font-normal uppercase"
+                value={couponCode}
+                onChange={(event) => setCouponCode(event.target.value)}
+                placeholder="Hoặc nhập mã giảm giá"
+              />
+              <small className="mt-1 block text-[10px] text-[#66736a]">
+                Mã sẽ được xác nhận lại khi tạo đơn.
+              </small>
+            </div>
           )}
-          <div className="space-y-3 border-t pt-4 text-xs"><div className="flex justify-between"><span>Tạm tính</span><b>{formatCurrency(subtotal)}</b></div><div className="flex justify-between"><span>Giảm giá</span><b className="text-[#006948]">−{formatCurrency(appliedDiscount)}</b></div><div className="flex justify-between text-lg"><b>Khách phải trả</b><b className="text-[#006948]">{formatCurrency(total)}</b></div></div>
+          <div className="space-y-3 border-t pt-4 text-xs"><div className="flex justify-between"><span>Tạm tính</span><b>{formatCurrency(subtotal)}</b></div><div className="flex justify-between"><span>Giảm giá</span><b className="text-[#006948]">−{formatCurrency(serverDiscount)}</b></div><div className="flex justify-between text-lg"><b>Khách phải trả</b><b className="text-[#006948]">{formatCurrency(total)}</b></div></div>
           <div className={`mt-4 grid gap-2 ${useMock ? "grid-cols-3" : "grid-cols-2"}`}>{[["cash", "Tiền mặt"], ["qr", "Chuyển khoản"], ...(useMock ? [["card", "Thẻ"]] : [])].map(([value, label]) => <button type="button" key={value} onClick={() => setPaymentMethod(value as typeof paymentMethod)} className={`rounded-lg p-3 text-[10px] ${paymentMethod === value ? "bg-[#006948] text-white" : "bg-[#f2f7ef]"}`}>{label}</button>)}</div>
           <button disabled={saving || loading || stockLoading || hasInsufficientStock || (!useMock && !warehouseId) || Object.keys(cart).length === 0} onClick={pay} className="mt-3 w-full rounded-xl bg-[#006948] py-4 font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">{saving ? "ĐANG XỬ LÝ..." : "TẠO ĐƠN & THANH TOÁN"}</button>
           {useMock && <p className="mt-2 text-center text-[10px] text-[#66736a]">Chế độ mô phỏng · thao tác không lưu lên máy chủ</p>}
         </aside>
       </div>
+      {couponModalOpen && (
+        <AdminModal
+          title="Mã giảm giá phù hợp"
+          description="Khách hàng có thể xem mã và mức giảm được xác nhận từ máy chủ."
+          onClose={() => setCouponModalOpen(false)}
+        >
+          {couponPreviewLoading ? (
+            <p className="text-center text-xs text-[#66736a]">Đang xác nhận mã phù hợp...</p>
+          ) : couponPreview?.availableCoupons.length ? (
+            <div className="space-y-3">
+              {couponPreview.availableCoupons.map((coupon) => (
+                <button
+                  type="button"
+                  key={coupon.code}
+                  onClick={() => selectCoupon(coupon.code)}
+                  className="w-full rounded-xl border border-[#dfe8dd] p-4 text-left hover:border-[#006948]"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <span>
+                      <b className="text-sm">{coupon.code}</b>
+                      {coupon.description && (
+                        <small className="mt-1 block text-xs text-[#66736a]">
+                          {coupon.description}
+                        </small>
+                      )}
+                    </span>
+                    <b className="text-sm text-[#006948]">
+                      −{formatCurrency(coupon.discountAmount)}
+                    </b>
+                  </div>
+                  <small className="mt-2 block text-[10px] text-[#66736a]">
+                    {coupon.discountType === "Percent"
+                      ? `Giảm ${coupon.discountValue}%`
+                      : `Giảm ${formatCurrency(coupon.discountValue)}`}
+                    {coupon.maxDiscount
+                      ? ` · Tối đa ${formatCurrency(coupon.maxDiscount)}`
+                      : ""}
+                    {coupon.minOrderAmount
+                      ? ` · Đơn tối thiểu ${formatCurrency(coupon.minOrderAmount)}`
+                      : ""}
+                  </small>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="rounded-xl bg-[#f2f7ef] p-4 text-center text-xs text-[#66736a]">
+              Không có mã phù hợp với giỏ hàng hiện tại.
+            </p>
+          )}
+        </AdminModal>
+      )}
     </>
   );
 }

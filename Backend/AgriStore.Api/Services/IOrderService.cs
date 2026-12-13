@@ -23,6 +23,10 @@ public interface IOrderService
         CheckoutQuoteRequest request,
         CancellationToken cancellationToken);
 
+    Task<CouponPreviewResponse> GetPosCouponPreviewAsync(
+        PosCouponPreviewRequest request,
+        CancellationToken cancellationToken);
+
     Task<OrderResponse?> GetByIdAsync(
         Guid id,
         CancellationToken cancellationToken);

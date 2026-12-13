@@ -12,7 +12,7 @@ export function CartSummary({
   return (
     <aside className="h-fit rounded-2xl border border-[var(--line)] bg-[var(--card)] p-5 shadow-sm lg:sticky lg:top-6 sm:p-6">
       <div className="flex items-center justify-between">
-        <h2 className="text-lg font-extrabold text-[var(--ink)]">Tóm tắt đơn hàng</h2>
+        <h2 className="text-lg font-bold text-[var(--ink)]">Tóm tắt đơn hàng</h2>
         <span className="rounded-full bg-[var(--mint)] px-2.5 py-1 text-[10px] font-bold text-[var(--deep)]">
           {subtotal > 0 ? "ĐANG TẠM TÍNH" : "GIỎ TRỐNG"}
         </span>
@@ -32,7 +32,7 @@ export function CartSummary({
       <div className="my-5 border-t border-dashed border-[var(--line)]" />
       <div className="flex items-end justify-between gap-3">
         <span className="font-bold text-[var(--ink)]">Tạm tính</span>
-        <b className="text-2xl font-extrabold tracking-tight text-[var(--green)]">
+        <b className="text-2xl font-bold tracking-tight text-[var(--green)]">
           {formatCurrency(subtotal)}
         </b>
       </div>
@@ -43,7 +43,7 @@ export function CartSummary({
         type="button"
         disabled={disabled}
         onClick={onCheckout}
-        className="mt-5 w-full rounded-xl bg-[var(--green)] px-4 py-3.5 text-sm font-extrabold text-white transition hover:bg-[var(--deep)] disabled:cursor-not-allowed disabled:opacity-45"
+        className="mt-5 w-full rounded-xl bg-[var(--green)] px-4 py-3.5 text-sm font-bold text-white transition hover:bg-[var(--deep)] disabled:cursor-not-allowed disabled:opacity-45"
       >
         Tiến hành thanh toán <span aria-hidden="true">→</span>
       </button>

@@ -41,6 +41,16 @@ public sealed record CheckoutQuoteItemResponse(
     decimal TotalPrice
 );
 
+public sealed record CouponOptionResponse(
+    string Code,
+    string? Description,
+    string DiscountType,
+    decimal DiscountValue,
+    decimal? MinOrderAmount,
+    decimal? MaxDiscount,
+    decimal DiscountAmount
+);
+
 public sealed record CheckoutQuoteResponse(
     IReadOnlyCollection<CheckoutQuoteItemResponse> Items,
     decimal SubTotal,
@@ -48,7 +58,16 @@ public sealed record CheckoutQuoteResponse(
     string? CouponCode,
     decimal DiscountAmount,
     decimal ShippingFee,
-    decimal TotalAmount
+    decimal TotalAmount,
+    IReadOnlyCollection<CouponOptionResponse> AvailableCoupons
+);
+
+public sealed record CouponPreviewResponse(
+    decimal SubTotal,
+    string? CouponCode,
+    decimal DiscountAmount,
+    decimal TotalAmount,
+    IReadOnlyCollection<CouponOptionResponse> AvailableCoupons
 );
 
 public sealed record CustomerOrderShippingAddressResponse(

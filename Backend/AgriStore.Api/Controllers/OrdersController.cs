@@ -254,6 +254,43 @@ public sealed class OrdersController(IOrderService orderService) : ControllerBas
         }
     }
 
+    [HttpPost("pos/coupon-preview")]
+    [Authorize(Policy = AuthorizationPolicies.ManageOperations)]
+    [ProducesResponseType(typeof(CouponPreviewResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<CouponPreviewResponse>> GetPosCouponPreview(
+        [FromBody] PosCouponPreviewRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return Ok(await orderService.GetPosCouponPreviewAsync(request, cancellationToken));
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Title = "Không thể xem mã giảm giá POS.",
+                Detail = exception.Message,
+                Status = StatusCodes.Status400BadRequest
+            });
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Không thể xem mã giảm giá POS.",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict
+            });
+        }
+        catch (Exception exception) when (IsSerializationConflict(exception))
+        {
+            return InventoryConflict();
+        }
+    }
+
     private ObjectResult InventoryConflict() =>
         Conflict(new ProblemDetails
         {

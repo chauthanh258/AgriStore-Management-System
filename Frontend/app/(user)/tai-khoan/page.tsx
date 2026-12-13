@@ -814,7 +814,7 @@ export default function AccountPage() {
                       <article key={order.id} className="overflow-hidden rounded-xl border border-[var(--line)] bg-white">
                         <div className="flex flex-wrap items-center justify-between gap-3 bg-[#f7faf5] px-4 py-3 sm:px-5">
                           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                            <h3 className="font-extrabold text-[var(--deep)]">{order.code}</h3>
+                            <h3 className="font-bold text-[var(--deep)]">{order.code}</h3>
                             <p className="text-xs text-[var(--muted)]">
                               {new Date(order.orderDate).toLocaleString("vi-VN")}
                             </p>

@@ -285,7 +285,18 @@ export interface CheckoutQuoteRequest {
   shippingAddressId: string;
   shippingMethodId: string;
   couponCode?: string | null;
+  autoApplyBest?: boolean;
   items: Array<{ productId: string; quantity: number }>;
+}
+
+export interface CouponOption {
+  code: string;
+  description: string | null;
+  discountType: "Percent" | "Fixed";
+  discountValue: number;
+  minOrderAmount: number | null;
+  maxDiscount: number | null;
+  discountAmount: number;
 }
 
 export interface CheckoutQuoteResponse {
@@ -303,6 +314,7 @@ export interface CheckoutQuoteResponse {
   discountAmount: number;
   shippingFee: number;
   totalAmount: number;
+  availableCoupons: CouponOption[];
 }
 
 export interface CustomerOrderDetailResponse {
@@ -368,6 +380,21 @@ export interface PosOrderRequest {
   warehouseId?: string | null;
   note?: string;
   items: Array<{ productId: string; quantity: number }>;
+}
+
+export interface PosCouponPreviewRequest {
+  warehouseId?: string | null;
+  couponCode?: string | null;
+  autoApplyBest?: boolean;
+  items: Array<{ productId: string; quantity: number }>;
+}
+
+export interface CouponPreviewResponse {
+  subTotal: number;
+  couponCode: string | null;
+  discountAmount: number;
+  totalAmount: number;
+  availableCoupons: CouponOption[];
 }
 
 export interface OrderListQuery {

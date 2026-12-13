@@ -153,10 +153,13 @@ export function AdminShell({ children }: { children: ReactNode }) {
             </Link>
           )}
           {canAccessSlug("inventory") && (
-            <button className="rounded-lg bg-[#f1f5ee] px-3 py-2 text-xs flex items-center gap-1">
+            <Link
+              href="/admin/inventory"
+              className="rounded-lg bg-[#f1f5ee] px-3 py-2 text-xs flex items-center gap-1"
+            >
               <LayoutGrid className="h-4 w-4" />
               Nhập kho
-            </button>
+            </Link>
           )}
           <AdminNotificationLink />
           <Leaf className="h-4 w-4 text-[#006948]" />

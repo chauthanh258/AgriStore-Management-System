@@ -80,7 +80,7 @@ export function CartItem({
           +
         </button>
       </div>
-      <b className="justify-self-end text-sm font-extrabold text-[var(--green)] sm:col-start-3 md:col-auto">
+      <b className="justify-self-end text-sm font-bold text-[var(--green)] sm:col-start-3 md:col-auto">
         {formatCurrency(product.sellingPrice * quantity)}
       </b>
       <button

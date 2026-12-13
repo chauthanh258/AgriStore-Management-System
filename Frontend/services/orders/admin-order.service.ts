@@ -3,6 +3,8 @@ import type {
   Order,
   OrderListQuery,
   PaginatedResponse,
+  CouponPreviewResponse,
+  PosCouponPreviewRequest,
   PosOrderRequest,
   UpdateOrderRequest,
   UpdateOrderStatusRequest
@@ -35,5 +37,13 @@ export async function updateOrder(id: string, request: UpdateOrderRequest) {
 
 export async function applyOrderCoupon(id: string, code: string) {
   const response = await apiClient.post<Order>(`/api/orders/${id}/coupon`, { code });
+  return response.data;
+}
+
+export async function previewPosCoupons(request: PosCouponPreviewRequest) {
+  const response = await apiClient.post<CouponPreviewResponse>(
+    "/api/orders/pos/coupon-preview",
+    request
+  );
   return response.data;
 }

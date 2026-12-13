@@ -84,7 +84,7 @@ export default function CartPage() {
           <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--green)]">
             Mua sắm nông sản
           </p>
-          <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-[var(--deep)] sm:text-4xl">
+          <h1 className="mt-2 text-3xl font-bold tracking-tight text-[var(--deep)] sm:text-4xl">
             Giỏ hàng
           </h1>
           <p className="mt-2 text-sm text-[var(--muted)]">
@@ -102,7 +102,7 @@ export default function CartPage() {
         <section className="overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--card)] shadow-sm">
           <div className="flex items-center justify-between gap-3 border-b border-[var(--line)] px-5 py-4 sm:px-6">
             <div>
-              <h2 className="font-extrabold text-[var(--ink)]">Sản phẩm trong giỏ</h2>
+              <h2 className="font-bold text-[var(--ink)]">Sản phẩm trong giỏ</h2>
               <p className="mt-1 text-xs text-[var(--muted)]">
                 Giá được xác nhận lại ở bước thanh toán.
               </p>
