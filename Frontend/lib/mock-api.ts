@@ -252,7 +252,8 @@ export async function mockCheckoutQuote(
     couponCode: null,
     discountAmount: 0,
     shippingFee,
-    totalAmount: subTotal + shippingFee
+    totalAmount: subTotal + shippingFee,
+    availableCoupons: []
   };
 }
 

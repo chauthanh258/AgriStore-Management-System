@@ -429,7 +429,7 @@ export default function StockTransactionsPanel({
             <h2 className="text-base font-bold">Lịch sử giao dịch kho</h2>
             <p className="mt-1 text-xs text-[#66736a]">Tra cứu phiếu nhập, xuất, kiểm kê, điều chỉnh và chuyển kho.</p>
           </div>
-          <div className="flex flex-wrap gap-2">
+          {/* <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={onOpenTransfer}
@@ -447,7 +447,7 @@ export default function StockTransactionsPanel({
             >
               <Plus className="h-4 w-4" /> Tạo phiếu
             </button>
-          </div>
+          </div> */}
         </div>
 
         {successMessage && (

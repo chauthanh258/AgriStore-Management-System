@@ -32,6 +32,7 @@ import {
 } from "../../../services/orders/admin-order.service";
 import type { Order } from "../../../types/api";
 import { Eye } from "lucide-react";
+import { useAuth } from "../../../providers/auth-provider";
 
 const useMock = process.env.NEXT_PUBLIC_USE_MOCK_API !== "false";
 const orderStatuses = ["Pending", "Confirmed", "Processing", "Shipping", "Completed", "Cancelled"];
@@ -61,6 +62,7 @@ function isNotFound(error: unknown) {
 }
 
 export default function OrdersPage() {
+  const { session } = useAuth();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [apiOrders, setApiOrders] = useState<Order[]>([]);
   const [mockOrders, setMockOrders] = useState(orders);
@@ -87,13 +89,17 @@ export default function OrdersPage() {
 
   useEffect(() => {
     if (useMock) return;
-    getAdminOrders({ page: 1, pageSize: 100 })
+    getAdminOrders({
+      page: 1,
+      pageSize: 100,
+      warehouseId: session?.warehouseId ?? undefined
+    })
       .then((result) => setApiOrders(result.items))
       .catch((loadError: unknown) =>
         setError(loadError instanceof Error ? loadError.message : "Không thể tải đơn hàng.")
       )
       .finally(() => setLoading(false));
-  }, []);
+  }, [session?.warehouseId]);
 
   useEffect(() => {
     if (useMock) return;

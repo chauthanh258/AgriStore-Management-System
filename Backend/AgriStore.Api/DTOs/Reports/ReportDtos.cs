@@ -7,7 +7,8 @@ public sealed record RevenueReportQuery(
     DateOnly? FromDate = null,
     DateOnly? ToDate = null,
     [param: RegularExpression("(?i)^(day|month)$", ErrorMessage = "GroupBy chỉ nhận day hoặc month.")]
-    string GroupBy = "day");
+    string GroupBy = "day",
+    Guid? WarehouseId = null);
 
 /// <summary>Một kỳ trong báo cáo doanh thu.</summary>
 public sealed record RevenuePeriodResponse(
@@ -27,7 +28,8 @@ public sealed record RevenueReportResponse(
 /// <summary>Filters the gross-profit report by the payment date range.</summary>
 public sealed record GrossProfitReportQuery(
     DateOnly? FromDate = null,
-    DateOnly? ToDate = null);
+    DateOnly? ToDate = null,
+    Guid? WarehouseId = null);
 
 /// <summary>Gross profit calculated only for paid orders with complete cost snapshots.</summary>
 public sealed record GrossProfitReportResponse(
@@ -43,7 +45,8 @@ public sealed record GrossProfitReportResponse(
 public sealed record TopSellingProductsQuery(
     DateOnly? FromDate = null,
     DateOnly? ToDate = null,
-    [param: Range(1, 100)] int Limit = 10);
+    [param: Range(1, 100)] int Limit = 10,
+    Guid? WarehouseId = null);
 
 /// <summary>Số lượng và doanh thu của một sản phẩm đã bán.</summary>
 public sealed record TopSellingProductResponse(
@@ -74,7 +77,8 @@ public sealed record InventoryReportItemResponse(
 /// <summary>Filters order and payment summaries by order/payment date.</summary>
 public sealed record SalesBreakdownQuery(
     DateOnly? FromDate = null,
-    DateOnly? ToDate = null);
+    DateOnly? ToDate = null,
+    Guid? WarehouseId = null);
 
 /// <summary>Summarizes orders grouped by their current status.</summary>
 public sealed record OrderStatusSummaryResponse(

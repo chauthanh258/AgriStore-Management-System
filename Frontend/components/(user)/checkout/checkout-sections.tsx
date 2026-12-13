@@ -238,6 +238,8 @@ export function CheckoutSections() {
   const [formError, setFormError] = useState("");
   const [couponCode, setCouponCode] = useState("");
   const [appliedCouponCode, setAppliedCouponCode] = useState("");
+  const [autoApplyBest, setAutoApplyBest] = useState(true);
+  const [showCouponModal, setShowCouponModal] = useState(false);
   const [quoteState, setQuoteState] = useState<{
     key: string;
     quote: CheckoutQuoteResponse | null;
@@ -340,6 +342,7 @@ export function CheckoutSections() {
     addressId: selectedAddressId,
     shippingMethodId: selectedShippingMethodId,
     couponCode: appliedCouponCode,
+    autoApplyBest,
     version: quoteVersion
   });
   const currentQuoteState = quoteState.key === quoteKey ? quoteState : null;
@@ -360,6 +363,7 @@ export function CheckoutSections() {
           shippingAddressId: selectedAddressId,
           shippingMethodId: selectedShippingMethodId,
           couponCode: appliedCouponCode || null,
+          autoApplyBest,
           items: entries.map(({ product, quantity }) => ({
             productId: product.id,
             quantity
@@ -388,6 +392,7 @@ export function CheckoutSections() {
     };
   }, [
     appliedCouponCode,
+    autoApplyBest,
     canRequestQuote,
     estimatedShippingFee,
     entries,
@@ -503,6 +508,7 @@ export function CheckoutSections() {
   }
 
   function applyCoupon() {
+    setAutoApplyBest(false);
     setAppliedCouponCode(couponCode.trim());
     setQuoteVersion((value) => value + 1);
   }
@@ -510,6 +516,23 @@ export function CheckoutSections() {
   function removeCoupon() {
     setCouponCode("");
     setAppliedCouponCode("");
+    setAutoApplyBest(false);
+    setQuoteVersion((value) => value + 1);
+  }
+
+  function selectCoupon(code: string) {
+    setCouponCode(code);
+    setAppliedCouponCode(code);
+    setAutoApplyBest(false);
+    setShowCouponModal(false);
+    setQuoteVersion((value) => value + 1);
+  }
+
+  function applyBestCoupon() {
+    setCouponCode("");
+    setAppliedCouponCode("");
+    setAutoApplyBest(true);
+    setShowCouponModal(false);
     setQuoteVersion((value) => value + 1);
   }
 
@@ -568,7 +591,7 @@ export function CheckoutSections() {
     return (
       <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-16 sm:px-6">
         <div className="rounded-2xl border border-[var(--line)] bg-[var(--card)] p-8 text-center shadow-sm">
-          <h1 className="text-2xl font-extrabold text-[var(--deep)]">Đăng nhập để thanh toán</h1>
+          <h1 className="text-2xl font-bold text-[var(--deep)]">Đăng nhập để thanh toán</h1>
           <p className="mt-2 text-sm text-[var(--muted)]">
             Đăng nhập để chọn địa chỉ giao hàng và đặt đơn bằng tài khoản của bạn.
           </p>
@@ -597,7 +620,7 @@ export function CheckoutSections() {
         <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--green)]">
           Hoàn tất đơn hàng
         </p>
-        <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-[var(--deep)] sm:text-4xl">
+        <h1 className="mt-2 text-3xl font-bold tracking-tight text-[var(--deep)] sm:text-4xl">
           Giao hàng & thanh toán
         </h1>
         <p className="mt-2 text-sm text-[var(--muted)]">
@@ -628,7 +651,7 @@ export function CheckoutSections() {
                 <div className="flex items-center gap-3">
                   <span className="grid h-8 w-8 place-items-center rounded-lg bg-[var(--green)] text-sm font-bold text-white">1</span>
                   <div>
-                    <h2 className="font-extrabold text-[var(--ink)]">Địa chỉ nhận hàng</h2>
+                    <h2 className="font-bold text-[var(--ink)]">Địa chỉ nhận hàng</h2>
                     <p className="mt-0.5 text-xs text-[var(--muted)]">Chọn địa chỉ bạn muốn nhận đơn.</p>
                   </div>
                 </div>
@@ -731,7 +754,7 @@ export function CheckoutSections() {
               <header className="flex items-center gap-3 border-b border-[var(--line)] px-5 py-4 sm:px-6">
                 <span className="grid h-8 w-8 place-items-center rounded-lg bg-[var(--green)] text-sm font-bold text-white">2</span>
                 <div>
-                  <h2 className="font-extrabold text-[var(--ink)]">Phương thức giao hàng</h2>
+                  <h2 className="font-bold text-[var(--ink)]">Phương thức giao hàng</h2>
                   <p className="mt-0.5 text-xs text-[var(--muted)]">Chọn phương thức phù hợp với bạn.</p>
                 </div>
               </header>
@@ -779,7 +802,7 @@ export function CheckoutSections() {
               <header className="flex items-center gap-3 border-b border-[var(--line)] px-5 py-4 sm:px-6">
                 <span className="grid h-8 w-8 place-items-center rounded-lg bg-[var(--green)] text-sm font-bold text-white">3</span>
                 <div>
-                  <h2 className="font-extrabold text-[var(--ink)]">Phương thức thanh toán</h2>
+                  <h2 className="font-bold text-[var(--ink)]">Phương thức thanh toán</h2>
                   <p className="mt-0.5 text-xs text-[var(--muted)]">Thanh toán khi nhận hàng.</p>
                 </div>
               </header>
@@ -804,7 +827,7 @@ export function CheckoutSections() {
 
           <aside className="h-fit rounded-2xl border border-[var(--line)] bg-[var(--card)] p-5 shadow-sm lg:sticky lg:top-6 sm:p-6">
             <div className="flex items-center justify-between gap-3">
-              <h2 className="text-lg font-extrabold text-[var(--ink)]">Đơn hàng của bạn</h2>
+              <h2 className="text-lg font-bold text-[var(--ink)]">Đơn hàng của bạn</h2>
               <span className="rounded-full bg-[var(--mint)] px-2.5 py-1 text-[10px] font-bold text-[var(--deep)]">
                 {entries.reduce((sum, entry) => sum + entry.quantity, 0)} sản phẩm
               </span>
@@ -839,7 +862,23 @@ export function CheckoutSections() {
             </div>
 
             <div className="mt-5 rounded-xl border border-[var(--line)] bg-[#fafcf9] p-3.5">
-              <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setShowCouponModal(true)}
+                disabled={quoteLoading || !selectedAddressId || !selectedShippingMethodId}
+                className="flex w-full items-center justify-between rounded-lg border border-[var(--green)] bg-white px-3 py-3 text-left disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <span>
+                  <b className="block text-xs text-[var(--green)]">Mã giảm giá</b>
+                  <small className="mt-1 block text-[11px] text-[var(--muted)]">
+                    {quote?.couponCode
+                      ? `${autoApplyBest ? "Tự động áp dụng " : "Đã áp dụng "}mã ${quote.couponCode}`
+                      : "Xem mã phù hợp với đơn hàng"}
+                  </small>
+                </span>
+                <span className="text-lg text-[var(--green)]">›</span>
+              </button>
+              <div className="mt-2 flex gap-2">
                 <input
                   value={couponCode}
                   onChange={(event) => setCouponCode(event.target.value)}
@@ -850,7 +889,7 @@ export function CheckoutSections() {
                     }
                   }}
                   maxLength={50}
-                  aria-label="Mã giảm giá"
+                  aria-label="Nhập mã giảm giá thủ công"
                   placeholder="Nhập mã giảm giá"
                   className="min-w-0 flex-1 rounded-lg border border-[var(--line)] bg-white px-3 py-2.5 text-xs outline-none focus:border-[var(--green)]"
                 />
@@ -863,19 +902,14 @@ export function CheckoutSections() {
                   Áp dụng
                 </button>
               </div>
-              {appliedCouponCode && (
-                <div className="mt-2 flex items-center justify-between text-xs">
-                  <span className="font-semibold text-[var(--green)]">
-                    Mã {quote?.couponCode ?? appliedCouponCode}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={removeCoupon}
-                    className="text-red-600 hover:underline"
-                  >
-                    Gỡ mã
-                  </button>
-                </div>
+              {quote?.couponCode && (
+                <button
+                  type="button"
+                  onClick={removeCoupon}
+                  className="mt-2 text-xs text-red-600 hover:underline"
+                >
+                  Gỡ mã
+                </button>
               )}
               {quoteLoading && (
                 <p role="status" className="mt-2 text-[11px] text-[var(--muted)]">
@@ -907,7 +941,7 @@ export function CheckoutSections() {
             <div className="border-t border-dashed border-[var(--line)] pt-4">
               <div className="flex items-end justify-between gap-3">
                 <span className="font-bold text-[var(--ink)]">Tổng thanh toán</span>
-                <b className="text-2xl font-extrabold text-[var(--green)]">
+                <b className="text-2xl font-bold text-[var(--green)]">
                   {formatCurrency(total)}
                 </b>
               </div>
@@ -952,7 +986,7 @@ export function CheckoutSections() {
                 !selectedShippingMethodId
               }
               onClick={() => void submitOrder()}
-              className="mt-4 w-full rounded-xl bg-[var(--green)] px-4 py-3.5 text-sm font-extrabold text-white transition hover:bg-[var(--deep)] disabled:cursor-not-allowed disabled:opacity-45"
+              className="mt-4 w-full rounded-xl bg-[var(--green)] px-4 py-3.5 text-sm font-bold text-white transition hover:bg-[var(--deep)] disabled:cursor-not-allowed disabled:opacity-45"
             >
               {loading ? "Đang tạo đơn..." : "Đặt hàng · Thanh toán khi nhận"}
             </button>
@@ -960,6 +994,96 @@ export function CheckoutSections() {
               Bằng cách đặt hàng, bạn xác nhận thông tin giao nhận và tổng tiền hiển thị.
             </p>
           </aside>
+        </div>
+      )}
+      {showCouponModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="coupon-modal-title"
+          className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setShowCouponModal(false);
+          }}
+        >
+          <div className="max-h-[80vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 shadow-xl">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 id="coupon-modal-title" className="text-lg font-bold text-[var(--ink)]">
+                  Chọn mã giảm giá
+                </h2>
+                <p className="mt-1 text-xs text-[var(--muted)]">
+                  Mã phù hợp được máy chủ xác nhận theo giỏ hàng hiện tại.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Đóng"
+                onClick={() => setShowCouponModal(false)}
+                className="rounded-lg px-2 py-1 text-xl text-[var(--muted)]"
+              >
+                ×
+              </button>
+            </div>
+            <div className="mt-4 space-y-3">
+              {quote?.availableCoupons.length ? (
+                quote.availableCoupons.map((coupon) => (
+                  <button
+                    type="button"
+                    key={coupon.code}
+                    onClick={() => selectCoupon(coupon.code)}
+                    className="w-full rounded-xl border border-[var(--line)] p-4 text-left hover:border-[var(--green)]"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <span>
+                        <b className="text-sm text-[var(--ink)]">{coupon.code}</b>
+                        {coupon.description && (
+                          <small className="mt-1 block text-xs text-[var(--muted)]">
+                            {coupon.description}
+                          </small>
+                        )}
+                      </span>
+                      <b className="shrink-0 text-sm text-[var(--green)]">
+                        −{formatCurrency(coupon.discountAmount)}
+                      </b>
+                    </div>
+                    <small className="mt-2 block text-[11px] text-[var(--muted)]">
+                      {coupon.discountType === "Percent"
+                        ? `Giảm ${coupon.discountValue}%`
+                        : `Giảm ${formatCurrency(coupon.discountValue)}`}
+                      {coupon.maxDiscount
+                        ? ` · Tối đa ${formatCurrency(coupon.maxDiscount)}`
+                        : ""}
+                      {coupon.minOrderAmount
+                        ? ` · Đơn tối thiểu ${formatCurrency(coupon.minOrderAmount)}`
+                        : ""}
+                    </small>
+                  </button>
+                ))
+              ) : (
+                <p className="rounded-xl bg-[#f5f7f4] p-4 text-center text-xs text-[var(--muted)]">
+                  Hiện chưa có mã phù hợp với đơn hàng.
+                </p>
+              )}
+            </div>
+            <div className="mt-4 flex gap-2">
+              <button
+                type="button"
+                onClick={applyBestCoupon}
+                disabled={!quote?.availableCoupons.length}
+                className="flex-1 rounded-lg bg-[var(--green)] px-3 py-2.5 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                Dùng mã tốt nhất
+              </button>
+              <button
+                type="button"
+                onClick={removeCoupon}
+                className="rounded-lg border border-red-200 px-3 py-2.5 text-xs font-bold text-red-600"
+              >
+                Không dùng mã
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </main>

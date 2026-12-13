@@ -25,12 +25,14 @@ import {
   getRoles,
   updateRolePermissions
 } from "../../../services/roles/role.service";
+import { getWarehouses } from "../../../services/warehouses/warehouse.service";
 import type {
   Permission,
   Role,
   UpdateRolePermissionsRequest,
   UpdateUserRequest,
-  UserResponse
+  UserResponse,
+  Warehouse
 } from "../../../types/api";
 import type { AdminUser } from "../../../types/admin";
 import { Plus, Edit, Trash2, UserCheck, UserX } from "lucide-react";
@@ -61,6 +63,24 @@ const MOCK_ROLE_PERMISSIONS: Record<string, string[]> = {
   Staff: ["operations.manage", "reports.view"],
   Customer: ["products.view"]
 };
+const MOCK_WAREHOUSES: Warehouse[] = [
+  {
+    id: "warehouse-dalat",
+    name: "Kho Tổng Đà Lạt",
+    address: "Đà Lạt",
+    phone: null,
+    isDefault: true,
+    isActive: true
+  },
+  {
+    id: "warehouse-quan3",
+    name: "Kho Chi nhánh Quận 3",
+    address: "Quận 3",
+    phone: null,
+    isDefault: false,
+    isActive: true
+  }
+];
 const MODULE_LABELS: Record<string, string> = {
   users: "Người dùng",
   roles: "Vai trò",
@@ -81,6 +101,7 @@ const emptyUserForm: UserFormData = {
   phoneNumber: "",
   avatar: "",
   roles: [],
+  warehouseId: null,
   isActive: true
 };
 
@@ -108,7 +129,9 @@ function toUserResponse(user: AdminUser | UserResponse): UserResponse {
     isActive: user.isActive,
     createdAt: new Date().toISOString(), // Mock creation date
     updatedAt: null,
-    roles: user.roles
+    roles: user.roles,
+    warehouseId: null,
+    warehouseName: null
   };
 }
 
@@ -142,6 +165,10 @@ export default function StaffPage() {
   const [permissionSaving, setPermissionSaving] = useState(false);
   const [permissionLoadFailed, setPermissionLoadFailed] = useState(false);
   const permissionRequestSequence = useRef(0);
+  const [warehouseList, setWarehouseList] = useState<Warehouse[]>(() =>
+    useMock ? MOCK_WAREHOUSES : []
+  );
+  const [warehouseLoading, setWarehouseLoading] = useState(!useMock);
 
   // Combine API users with mock users (converted to UserResponse)
   const mockUsersConverted = mockUsers.map(toUserResponse);
@@ -186,6 +213,26 @@ export default function StaffPage() {
       active = false;
     };
   }, [canViewUsers]);
+
+  useEffect(() => {
+    let active = true;
+    if (useMock) return () => {
+      active = false;
+    };
+    getWarehouses()
+      .then((result) => {
+        if (active) setWarehouseList(result.filter((warehouse) => warehouse.isActive));
+      })
+      .catch((loadError) => {
+        if (active) setError(errorMessage(loadError));
+      })
+      .finally(() => {
+        if (active) setWarehouseLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (tab !== "roles") return;
@@ -267,6 +314,7 @@ export default function StaffPage() {
         phoneNumber: detail.phoneNumber ?? "",
         avatar: detail.avatar ?? "",
         roles: detail.roles,
+        warehouseId: detail.warehouseId,
         isActive: detail.isActive
       });
       setError("");
@@ -280,6 +328,13 @@ export default function StaffPage() {
     event.preventDefault();
     if (!userForm.fullName.trim() || !userForm.email.trim()) {
       setError("Họ tên và Email là bắt buộc.");
+      return;
+    }
+    const requiresWarehouse = editingUser
+      ? (userForm.roles ?? []).some((role) => role === "Manager" || role === "Staff")
+      : true;
+    if (requiresWarehouse && !userForm.warehouseId) {
+      setError("Nhân viên phải được gán một kho đang hoạt động.");
       return;
     }
     setSubmitting(true);
@@ -307,7 +362,11 @@ export default function StaffPage() {
             isActive: userForm.isActive,
             createdAt: new Date().toISOString(),
             updatedAt: null,
-            roles: userForm.roles ?? []
+            roles: userForm.roles ?? [],
+            warehouseId: userForm.warehouseId ?? null,
+            warehouseName: MOCK_WAREHOUSES.find(
+              (warehouse) => warehouse.id === userForm.warehouseId
+            )?.name ?? null
           };
           setApiUsers((prev) => (prev ? [newUser, ...prev] : [newUser]));
         } else {
@@ -315,6 +374,7 @@ export default function StaffPage() {
             fullName: userForm.fullName.trim(),
             email: userForm.email.trim(),
             phoneNumber: userForm.phoneNumber?.trim() || undefined,
+            warehouseId: userForm.warehouseId ?? "",
             role: staffRole
           });
           setCreatedAccount({
@@ -487,10 +547,10 @@ export default function StaffPage() {
         </div>
       ) : (
         <div className="rounded-xl border border-[#dfe8dd] bg-white p-4">
-          <DataTable headers={["Mã NV & Họ tên", "Tài khoản & Liên hệ", "Vai trò phân quyền", "Trạng thái", "Thao tác"]}>
+          <DataTable headers={["Mã NV & Họ tên", "Tài khoản & Liên hệ", "Vai trò phân quyền", "Kho phụ trách", "Trạng thái", "Thao tác"]}>
             {loading ? (
               <tr>
-                <td className="px-3 py-6 text-center" colSpan={5}>
+                <td className="px-3 py-6 text-center" colSpan={6}>
                   Đang tải...
                 </td>
               </tr>
@@ -511,6 +571,12 @@ export default function StaffPage() {
                         <StatusBadge key={role} tone="blue">{role}</StatusBadge>
                       ))}
                     </div>
+                  </td>
+                  <td className="px-3 py-3">
+                    <span className="text-[#006948]">{user.warehouseName ?? "—"}</span>
+                    {user.warehouseId && (
+                      <small className="block text-[10px] text-[#66736a]">{user.warehouseId}</small>
+                    )}
                   </td>
                   <td className="px-3 py-3">
                     <StatusBadge tone={user.isActive ? "green" : "gray"}>
@@ -709,6 +775,24 @@ export default function StaffPage() {
                     </label>
                   ))}
                 </div>
+              )}
+            </label>}
+            {canManageUsers && <label className="text-xs sm:col-span-2">
+              Kho phụ trách <span className="text-red-500">*</span>
+              <select
+                required
+                disabled={warehouseLoading}
+                className="mt-1 w-full rounded-lg border p-3"
+                value={userForm.warehouseId ?? ""}
+                onChange={(event) => setUserForm({ ...userForm, warehouseId: event.target.value || null })}
+              >
+                <option value="">Chọn kho</option>
+                {warehouseList.map((warehouse) => (
+                  <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>
+                ))}
+              </select>
+              {warehouseLoading && (
+                <span className="mt-1 block text-[10px] text-[#66736a]">Đang tải danh sách kho...</span>
               )}
             </label>}
             <label className="text-xs sm:col-span-2 flex items-center gap-2">

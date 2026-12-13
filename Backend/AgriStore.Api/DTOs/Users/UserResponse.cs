@@ -11,4 +11,6 @@ public sealed record UserResponse(
     bool IsActive,
     DateTimeOffset CreatedAt,
     DateTimeOffset? UpdatedAt,
-    IReadOnlyCollection<string> Roles);
+    IReadOnlyCollection<string> Roles,
+    Guid? WarehouseId,
+    string? WarehouseName);

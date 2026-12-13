@@ -76,7 +76,7 @@ function OrderProgress({ status }: { status: string }) {
 
   return (
     <section className="rounded-2xl border border-[var(--line)] bg-[var(--card)] p-5 shadow-sm sm:p-6">
-      <h2 className="mb-5 font-extrabold text-[var(--ink)]">Tiến trình đơn hàng</h2>
+      <h2 className="mb-5 font-bold text-[var(--ink)]">Tiến trình đơn hàng</h2>
 
       {/* Desktop */}
       <div className="hidden sm:block">
@@ -238,7 +238,7 @@ export default function AccountOrderDetailPage() {
     return (
       <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-16 sm:px-6">
         <section className="rounded-2xl border border-[var(--line)] bg-[var(--card)] p-8 text-center">
-          <h1 className="text-xl font-extrabold text-[var(--deep)]">Vui lòng đăng nhập</h1>
+          <h1 className="text-xl font-bold text-[var(--deep)]">Vui lòng đăng nhập</h1>
           <p className="mt-2 text-sm text-[var(--muted)]">
             Đăng nhập để xem thông tin đơn hàng của bạn.
           </p>
@@ -284,7 +284,7 @@ export default function AccountOrderDetailPage() {
           <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--green)]">
             Chi tiết đơn hàng
           </p>
-          <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-[var(--deep)]">
+          <h1 className="mt-2 text-3xl font-bold tracking-tight text-[var(--deep)]">
             Đơn {order.code}
           </h1>
           <p className="mt-2 text-sm text-[var(--muted)]">
@@ -304,7 +304,7 @@ export default function AccountOrderDetailPage() {
         <div className="space-y-5">
           <section className="overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--card)] shadow-sm">
             <header className="border-b border-[var(--line)] px-5 py-4 sm:px-6">
-              <h2 className="font-extrabold text-[var(--ink)]">Sản phẩm</h2>
+              <h2 className="font-bold text-[var(--ink)]">Sản phẩm</h2>
             </header>
             <div className="divide-y divide-[var(--line)] px-5 sm:px-6">
               {order.details.map((item) => (
@@ -329,7 +329,7 @@ export default function AccountOrderDetailPage() {
           </section>
 
           <section className="rounded-2xl border border-[var(--line)] bg-[var(--card)] p-5 shadow-sm sm:p-6">
-            <h2 className="font-extrabold text-[var(--ink)]">Giao hàng</h2>
+            <h2 className="font-bold text-[var(--ink)]">Giao hàng</h2>
             {shippingAddress ? (
               <div className="mt-4 rounded-xl bg-[#f7faf5] p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -385,7 +385,7 @@ export default function AccountOrderDetailPage() {
         </div>
 
         <aside className="h-fit rounded-2xl border border-[var(--line)] bg-[var(--card)] p-5 shadow-sm lg:sticky lg:top-6 sm:p-6">
-          <h2 className="text-lg font-extrabold text-[var(--ink)]">Thanh toán</h2>
+          <h2 className="text-lg font-bold text-[var(--ink)]">Thanh toán</h2>
           <dl className="mt-5 space-y-3 text-sm">
             <div className="flex justify-between gap-3">
               <dt className="text-[var(--muted)]">Tạm tính</dt>
@@ -411,7 +411,7 @@ export default function AccountOrderDetailPage() {
           <div className="my-5 border-t border-dashed border-[var(--line)]" />
           <div className="flex items-end justify-between gap-3">
             <span className="font-bold text-[var(--ink)]">Tổng cộng</span>
-            <b className="text-2xl font-extrabold text-[var(--green)]">{formatCurrency(order.totalAmount)}</b>
+            <b className="text-2xl font-bold text-[var(--green)]">{formatCurrency(order.totalAmount)}</b>
           </div>
           <div className="mt-5 rounded-xl bg-[#f7faf5] p-4">
             <p className="text-xs text-[var(--muted)]">Phương thức thanh toán</p>

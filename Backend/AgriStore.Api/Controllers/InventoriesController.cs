@@ -9,7 +9,9 @@ namespace AgriStore.Api.Controllers;
 [ApiController]
 [Authorize(Policy = AuthorizationPolicies.ManageOperations)]
 [Route("api/inventories")]
-public sealed class InventoriesController(IInventoryService inventoryService) : ControllerBase
+public sealed class InventoriesController(
+    IInventoryService inventoryService,
+    IWarehouseScopeService warehouseScopeService) : ControllerBase
 {
     [HttpGet]
     [ProducesResponseType(typeof(InventoryListResponse), StatusCodes.Status200OK)]
@@ -18,7 +20,15 @@ public sealed class InventoriesController(IInventoryService inventoryService) : 
         [FromQuery] InventoryListQuery query,
         CancellationToken cancellationToken)
     {
-        var result = await inventoryService.GetInventoriesAsync(query, cancellationToken);
+        var scope = await warehouseScopeService.ResolveAsync(
+            User,
+            query.WarehouseId,
+            cancellationToken);
+        if (!scope.IsAllowed) return Forbid();
+
+        var result = await inventoryService.GetInventoriesAsync(
+            query with { WarehouseId = scope.WarehouseId },
+            cancellationToken);
         return Ok(result);
     }
 
@@ -29,7 +39,15 @@ public sealed class InventoriesController(IInventoryService inventoryService) : 
         [FromQuery] LowStockQuery query,
         CancellationToken cancellationToken)
     {
-        var result = await inventoryService.GetLowStockAsync(query, cancellationToken);
+        var scope = await warehouseScopeService.ResolveAsync(
+            User,
+            query.WarehouseId,
+            cancellationToken);
+        if (!scope.IsAllowed) return Forbid();
+
+        var result = await inventoryService.GetLowStockAsync(
+            query with { WarehouseId = scope.WarehouseId },
+            cancellationToken);
         return Ok(result);
     }
 }

@@ -285,7 +285,18 @@ export interface CheckoutQuoteRequest {
   shippingAddressId: string;
   shippingMethodId: string;
   couponCode?: string | null;
+  autoApplyBest?: boolean;
   items: Array<{ productId: string; quantity: number }>;
+}
+
+export interface CouponOption {
+  code: string;
+  description: string | null;
+  discountType: "Percent" | "Fixed";
+  discountValue: number;
+  minOrderAmount: number | null;
+  maxDiscount: number | null;
+  discountAmount: number;
 }
 
 export interface CheckoutQuoteResponse {
@@ -303,6 +314,7 @@ export interface CheckoutQuoteResponse {
   discountAmount: number;
   shippingFee: number;
   totalAmount: number;
+  availableCoupons: CouponOption[];
 }
 
 export interface CustomerOrderDetailResponse {
@@ -370,6 +382,21 @@ export interface PosOrderRequest {
   items: Array<{ productId: string; quantity: number }>;
 }
 
+export interface PosCouponPreviewRequest {
+  warehouseId?: string | null;
+  couponCode?: string | null;
+  autoApplyBest?: boolean;
+  items: Array<{ productId: string; quantity: number }>;
+}
+
+export interface CouponPreviewResponse {
+  subTotal: number;
+  couponCode: string | null;
+  discountAmount: number;
+  totalAmount: number;
+  availableCoupons: CouponOption[];
+}
+
 export interface OrderListQuery {
   page?: number;
   pageSize?: number;
@@ -378,6 +405,7 @@ export interface OrderListQuery {
   customerId?: string;
   fromDate?: string;
   toDate?: string;
+  warehouseId?: string;
 }
 
 export interface UpdateOrderStatusRequest {
@@ -631,6 +659,8 @@ export interface AuthResponse {
   fullName: string;
   roles: string[];
   mustChangePassword: boolean;
+  warehouseId: string | null;
+  warehouseName: string | null;
 }
 
 export interface RegisterRequest {
@@ -644,6 +674,7 @@ export interface CreateStaffAccountRequest {
   fullName: string;
   email: string;
   phoneNumber?: string;
+  warehouseId: string;
   role: "Manager" | "Staff";
 }
 
@@ -670,6 +701,8 @@ export interface UserResponse {
   createdAt: string;
   updatedAt: string | null;
   roles: string[];
+  warehouseId: string | null;
+  warehouseName: string | null;
 }
 
 export interface UpdateUserRequest {
@@ -678,6 +711,7 @@ export interface UpdateUserRequest {
   phoneNumber?: string;
   avatar?: string;
   roles?: string[];
+  warehouseId?: string | null;
 }
 
 export interface UpdateOwnProfileRequest {

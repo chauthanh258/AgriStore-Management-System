@@ -47,6 +47,11 @@ public sealed class OrderService(
                 order => order.CustomerId == query.CustomerId.Value);
         }
 
+        if (query.WarehouseId.HasValue)
+        {
+            ordersQuery = ordersQuery.Where(order => order.WarehouseId == query.WarehouseId.Value);
+        }
+
         if (query.FromDate.HasValue)
         {
             var fromDate = AsUtc(query.FromDate.Value);
@@ -215,8 +220,13 @@ public sealed class OrderService(
         await EnsureAvailableStockAsync(warehouseId, details, cancellationToken);
 
         var subTotal = details.Sum(item => item.TotalPrice);
-        var (coupon, discountAmount) = await CalculateCouponDiscountAsync(
+        var availableCoupons = await GetEligibleCouponOptionsAsync(
+            subTotal,
+            cancellationToken);
+        var (coupon, discountAmount) = await ResolveCouponDiscountAsync(
             request.CouponCode,
+            request.AutoApplyBest,
+            availableCoupons,
             subTotal,
             cancellationToken);
         var productIds = details.Select(item => item.ProductId).ToArray();
@@ -242,7 +252,40 @@ public sealed class OrderService(
             coupon?.Code,
             discountAmount,
             shippingFee,
-            subTotal - discountAmount + shippingFee);
+            subTotal - discountAmount + shippingFee,
+            availableCoupons);
+    }
+
+    public async Task<CouponPreviewResponse> GetPosCouponPreviewAsync(
+        PosCouponPreviewRequest request,
+        CancellationToken cancellationToken)
+    {
+        var warehouseId = await ResolveWarehouseIdAsync(
+            request.WarehouseId,
+            cancellationToken);
+        var details = await BuildOrderDetailsAsync(
+            Guid.Empty,
+            request.Items,
+            cancellationToken);
+        await EnsureAvailableStockAsync(warehouseId, details, cancellationToken);
+
+        var subTotal = details.Sum(item => item.TotalPrice);
+        var availableCoupons = await GetEligibleCouponOptionsAsync(
+            subTotal,
+            cancellationToken);
+        var (coupon, discountAmount) = await ResolveCouponDiscountAsync(
+            request.CouponCode,
+            request.AutoApplyBest,
+            availableCoupons,
+            subTotal,
+            cancellationToken);
+
+        return new CouponPreviewResponse(
+            subTotal,
+            coupon?.Code,
+            discountAmount,
+            subTotal - discountAmount,
+            availableCoupons);
     }
 
     public async Task<OrderResponse?> GetByIdAsync(
@@ -1180,6 +1223,74 @@ public sealed class OrderService(
             throw new ArgumentException("Mã giảm giá đã hết lượt sử dụng.");
         }
 
+        return (coupon, CalculateCouponDiscountAmount(coupon, subTotal));
+    }
+
+    private async Task<(Coupon? Coupon, decimal DiscountAmount)> ResolveCouponDiscountAsync(
+        string? couponCode,
+        bool autoApplyBest,
+        IReadOnlyCollection<CouponOptionResponse> availableCoupons,
+        decimal subTotal,
+        CancellationToken cancellationToken)
+    {
+        if (!string.IsNullOrWhiteSpace(couponCode))
+        {
+            return await CalculateCouponDiscountAsync(
+                couponCode,
+                subTotal,
+                cancellationToken);
+        }
+
+        if (!autoApplyBest)
+        {
+            return (null, 0m);
+        }
+
+        var bestCoupon = availableCoupons.FirstOrDefault();
+        return bestCoupon is null
+            ? (null, 0m)
+            : await CalculateCouponDiscountAsync(
+                bestCoupon.Code,
+                subTotal,
+                cancellationToken);
+    }
+
+    private async Task<IReadOnlyCollection<CouponOptionResponse>>
+        GetEligibleCouponOptionsAsync(
+            decimal subTotal,
+            CancellationToken cancellationToken)
+    {
+        var now = DateTime.UtcNow;
+        var coupons = await dbContext.Coupons
+            .AsNoTracking()
+            .Where(coupon =>
+                coupon.IsActive &&
+                coupon.StartDate <= now &&
+                coupon.EndDate >= now &&
+                (!coupon.UsageLimit.HasValue ||
+                 coupon.UsedCount < coupon.UsageLimit.Value) &&
+                (!coupon.MinOrderAmount.HasValue ||
+                 subTotal >= coupon.MinOrderAmount.Value))
+            .ToListAsync(cancellationToken);
+
+        return coupons
+            .Select(coupon => new CouponOptionResponse(
+                coupon.Code,
+                coupon.Description,
+                coupon.DiscountType,
+                coupon.DiscountValue,
+                coupon.MinOrderAmount,
+                coupon.MaxDiscount,
+                CalculateCouponDiscountAmount(coupon, subTotal)))
+            .OrderByDescending(coupon => coupon.DiscountAmount)
+            .ThenBy(coupon => coupon.Code)
+            .ToArray();
+    }
+
+    private static decimal CalculateCouponDiscountAmount(
+        Coupon coupon,
+        decimal subTotal)
+    {
         var discountAmount = coupon.DiscountType.ToUpperInvariant() switch
         {
             "PERCENT" => subTotal * coupon.DiscountValue / 100m,
@@ -1191,7 +1302,7 @@ public sealed class OrderService(
             discountAmount = Math.Min(discountAmount, coupon.MaxDiscount.Value);
         }
 
-        return (coupon, Math.Clamp(discountAmount, 0m, subTotal));
+        return Math.Clamp(discountAmount, 0m, subTotal);
     }
 
     private async Task<decimal> ValidateOnlineInformationAsync(

@@ -131,7 +131,7 @@ function CatalogContent() {
           <span className="text-[10px] font-bold tracking-widest text-[var(--green)]">
             TƯƠI MỖI NGÀY, TỐT CHO SỨC KHỎE
           </span>
-          <h1 className="my-2 text-3xl font-extrabold tracking-tight sm:text-4xl">
+          <h1 className="my-2 text-3xl font-bold tracking-tight sm:text-4xl">
             Rau Củ Tươi Chuẩn VietGAP
           </h1>
           <p className="text-xs leading-5 text-[var(--muted)] sm:text-sm">

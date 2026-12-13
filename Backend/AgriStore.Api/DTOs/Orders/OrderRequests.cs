@@ -52,7 +52,22 @@ public sealed record CheckoutQuoteRequest(
     IReadOnlyCollection<OrderItemRequest> Items,
 
     [param: StringLength(50)]
-    string? CouponCode
+    string? CouponCode,
+
+    bool AutoApplyBest = false
+);
+
+public sealed record PosCouponPreviewRequest(
+    Guid? WarehouseId,
+
+    [param: Required(ErrorMessage = "Đơn hàng phải có ít nhất một sản phẩm.")]
+    [param: MinLength(1, ErrorMessage = "Đơn hàng phải có ít nhất một sản phẩm.")]
+    IReadOnlyCollection<OrderItemRequest> Items,
+
+    [param: StringLength(50)]
+    string? CouponCode = null,
+
+    bool AutoApplyBest = false
 );
 
 public sealed record AccountOrderListQuery(
@@ -84,7 +99,8 @@ public sealed record OrderListQuery(
     string? Status = null,
     Guid? CustomerId = null,
     DateTime? FromDate = null,
-    DateTime? ToDate = null
+    DateTime? ToDate = null,
+    Guid? WarehouseId = null
 );
 
 public sealed record UpdateOrderStatusRequest(

@@ -42,7 +42,8 @@ const groups = [
     links: [
       ["products", Package, "Danh mục & Sản phẩm"],
       ["inventory", Warehouse, "Kho & Tồn kho"],
-      ["purchase-orders", Truck, "Nhà cung cấp & Nhập hàng"]
+      ["purchase-orders", Truck, "Nhà cung cấp & Nhập hàng"],
+      ["shipping-methods", Truck, "Phương thức vận chuyển"],
     ]
   },
   {
@@ -56,18 +57,17 @@ const groups = [
   {
     title: "HỆ THỐNG",
     links: [
+      ["staff", UserCog, "Nhân viên & Phân quyền"],
       ["reports", BarChart3, "Báo cáo & Thống kê"],
-      ["shipping-methods", Truck, "Phương thức vận chuyển"],
       ["notifications", Bell, "Thông báo"],
       ["audit-logs", ClipboardList, "Nhật ký hoạt động"],
-      ["staff", UserCog, "Nhân viên & Phân quyền"]
     ]
   }
 ] as const;
 
 export function AdminShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const { hasPermission, hasRole, permissionError, permissionLoading } = useAuth();
+  const { hasPermission, hasRole, permissionError, permissionLoading, session } = useAuth();
   const canAccessSlug = (slug: string) => {
     const requiredPermissions = ADMIN_NAV_PERMISSION_BY_SLUG[slug];
     return Boolean(
@@ -118,12 +118,11 @@ export function AdminShell({ children }: { children: ReactNode }) {
             );
           })}
         </nav>
-        <div className="absolute bottom-4 left-3 right-3 rounded-lg bg-[#edf6e9] p-3 h-2/12">
+        <div className="absolute bottom-4 left-3 right-3 rounded-lg bg-[#edf6e9] p-3">
           <b className="text-[#006948]">● Ca sáng: 06:00 - 14:00</b>
           <p>
-            <LayoutGrid className="inline h-3 w-3 align-middle mr-1" /> Kho Tổng Đà Lạt
-            <br />
-            　Chi nhánh Quận 3
+            <LayoutGrid className="inline h-3 w-3 align-middle mr-1" /> {session?.warehouseName ?? "Kho trung tâm"}
+            
           </p>
           {canAccessSlug("pos") && (
             <Link
@@ -153,10 +152,13 @@ export function AdminShell({ children }: { children: ReactNode }) {
             </Link>
           )}
           {canAccessSlug("inventory") && (
-            <button className="rounded-lg bg-[#f1f5ee] px-3 py-2 text-xs flex items-center gap-1">
+            <Link
+              href="/admin/inventory"
+              className="rounded-lg bg-[#f1f5ee] px-3 py-2 text-xs flex items-center gap-1"
+            >
               <LayoutGrid className="h-4 w-4" />
               Nhập kho
-            </button>
+            </Link>
           )}
           <AdminNotificationLink />
           <Leaf className="h-4 w-4 text-[#006948]" />

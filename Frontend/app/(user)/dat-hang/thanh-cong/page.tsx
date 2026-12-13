@@ -21,10 +21,10 @@ async function SuccessPageContent({ searchParams }: SuccessPageProps) {
         <div className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-[var(--mint)] text-3xl font-bold text-[var(--green)]">
           ✓
         </div>
-        <span className="mt-5 block text-[10px] font-extrabold tracking-[0.2em] text-[var(--green)]">
+        <span className="mt-5 block text-[10px] font-bold tracking-[0.2em] text-[var(--green)]">
           ĐẶT HÀNG THÀNH CÔNG
         </span>
-        <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-[var(--deep)] sm:text-4xl">
+        <h1 className="mt-3 text-3xl font-bold tracking-tight text-[var(--deep)] sm:text-4xl">
           Cảm ơn bạn đã đặt hàng!
         </h1>
         <p className="mx-auto mt-3 max-w-lg text-sm leading-6 text-[var(--muted)]">
@@ -36,7 +36,7 @@ async function SuccessPageContent({ searchParams }: SuccessPageProps) {
             <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
               Mã đơn hàng
             </p>
-            <p className="mt-1 text-xl font-extrabold text-[var(--green)]">{code}</p>
+            <p className="mt-1 text-xl font-bold text-[var(--green)]">{code}</p>
           </div>
         )}
 

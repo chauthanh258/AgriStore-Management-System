@@ -16,6 +16,7 @@ public sealed class AuthPortalApiTests
     {
         using var factory = new ApiTestFactory(useTestAuthentication: false);
         using var client = factory.CreateClient();
+        var warehouseId = await factory.SeedWarehouseAsync();
 
         var userLoginWithAdmin = await client.PostAsJsonAsync(
             "/api/auth/user/login",
@@ -76,6 +77,7 @@ public sealed class AuthPortalApiTests
     {
         using var factory = new ApiTestFactory(useTestAuthentication: false);
         using var client = factory.CreateClient();
+        var warehouseId = await factory.SeedWarehouseAsync();
         var adminLogin = await client.PostAsJsonAsync(
             "/api/auth/admin/login",
             new LoginRequest { Email = "admin@agristore.local", Password = "AgriStore123" });
@@ -90,12 +92,14 @@ public sealed class AuthPortalApiTests
             {
                 FullName = "Test Staff",
                 Email = $"staff-{Guid.NewGuid():N}@example.test",
+                WarehouseId = warehouseId,
                 Role = "Staff"
             });
         Assert.Equal(HttpStatusCode.Created, createdResponse.StatusCode);
         var created = await createdResponse.Content.ReadFromJsonAsync<StaffAccountCreatedResponse>();
         Assert.NotNull(created);
         Assert.NotEmpty(created.TemporaryPassword);
+        Assert.Equal(warehouseId, created.User.WarehouseId);
 
         var managerAccountResponse = await client.PostAsJsonAsync(
             "/api/users/staff",
@@ -103,6 +107,7 @@ public sealed class AuthPortalApiTests
             {
                 FullName = "Test Manager",
                 Email = $"manager-{Guid.NewGuid():N}@example.test",
+                WarehouseId = warehouseId,
                 Role = "Manager"
             });
         Assert.Equal(HttpStatusCode.Created, managerAccountResponse.StatusCode);
@@ -119,6 +124,7 @@ public sealed class AuthPortalApiTests
         var staffSession = await staffLogin.Content.ReadFromJsonAsync<AuthResponse>();
         Assert.NotNull(staffSession);
         Assert.True(staffSession.MustChangePassword);
+        Assert.Equal(warehouseId, staffSession.WarehouseId);
 
         client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", staffSession.AccessToken);
@@ -154,6 +160,32 @@ public sealed class AuthPortalApiTests
     }
 
     [Fact]
+    public async Task AdminCannotCreateStaffForInactiveOrMissingWarehouse()
+    {
+        using var factory = new ApiTestFactory(useTestAuthentication: false);
+        using var client = factory.CreateClient();
+        var adminLogin = await client.PostAsJsonAsync(
+            "/api/auth/admin/login",
+            new LoginRequest { Email = "admin@agristore.local", Password = "AgriStore123" });
+        var adminSession = await adminLogin.Content.ReadFromJsonAsync<AuthResponse>();
+        Assert.NotNull(adminSession);
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", adminSession.AccessToken);
+
+        var response = await client.PostAsJsonAsync(
+            "/api/users/staff",
+            new CreateStaffAccountRequest
+            {
+                FullName = "Invalid Warehouse Staff",
+                Email = $"invalid-warehouse-{Guid.NewGuid():N}@example.test",
+                WarehouseId = Guid.NewGuid(),
+                Role = "Staff"
+            });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
     public async Task ManagerCannotCreateAnotherManagerAccount()
     {
         using var factory = new ApiTestFactory(useTestAuthentication: false);
@@ -172,6 +204,7 @@ public sealed class AuthPortalApiTests
             {
                 FullName = "Elevated Staff",
                 Email = $"manager-{Guid.NewGuid():N}@example.test",
+                WarehouseId = Guid.Empty,
                 Role = "Manager"
             });
 
@@ -232,6 +265,7 @@ public sealed class AuthPortalApiTests
             {
                 FullName = "Unauthorized Staff",
                 Email = $"unauthorized-{Guid.NewGuid():N}@example.test",
+                WarehouseId = Guid.Empty,
                 Role = "Staff"
             });
 

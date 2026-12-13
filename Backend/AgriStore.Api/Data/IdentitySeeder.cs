@@ -126,6 +126,30 @@ public static class IdentitySeeder
             }
         }
 
+        var defaultWarehouseId = await dbContext.Warehouses
+            .AsNoTracking()
+            .Where(warehouse => warehouse.IsActive)
+            .OrderByDescending(warehouse => warehouse.IsDefault)
+            .ThenBy(warehouse => warehouse.Name)
+            .ThenBy(warehouse => warehouse.Id)
+            .Select(warehouse => (Guid?)warehouse.Id)
+            .FirstOrDefaultAsync();
+        if (defaultWarehouseId.HasValue)
+        {
+            var staffIds = sampleUsers
+                .Where(user => user.Role is "Manager" or "Staff")
+                .Select(user => user.Id)
+                .ToArray();
+            var staffUsers = await dbContext.Users
+                .Where(user => staffIds.Contains(user.Id) && user.WarehouseId == null)
+                .ToListAsync();
+            foreach (var staffUser in staffUsers)
+            {
+                staffUser.WarehouseId = defaultWarehouseId;
+            }
+            await dbContext.SaveChangesAsync();
+        }
+
         var customerUser = await userManager.FindByEmailAsync("customer@agristore.local");
         var sampleCustomer = await dbContext.Customers.SingleOrDefaultAsync(customer => customer.Phone == "0900000003");
         if (customerUser is not null && sampleCustomer is not null && sampleCustomer.UserId != customerUser.Id)

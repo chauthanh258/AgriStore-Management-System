@@ -12,6 +12,7 @@ namespace AgriStore.Api.DTOs.PurchaseOrders;
 /// <param name="SupplierId">Lọc theo nhà cung cấp.</param>
 /// <param name="FromDate">Lọc đơn từ ngày (theo OrderDate, UTC).</param>
 /// <param name="ToDate">Lọc đơn đến ngày (theo OrderDate, UTC).</param>
+/// <param name="WarehouseId">Lọc đơn theo kho phụ trách.</param>
 public sealed record PurchaseOrderListQuery(
     int Page = 1,
     int PageSize = 20,
@@ -19,7 +20,8 @@ public sealed record PurchaseOrderListQuery(
     string? Search = null,
     Guid? SupplierId = null,
     DateOnly? FromDate = null,
-    DateOnly? ToDate = null);
+    DateOnly? ToDate = null,
+    Guid? WarehouseId = null);
 
 public sealed record PurchaseOrderListItemResponse(
     Guid Id,

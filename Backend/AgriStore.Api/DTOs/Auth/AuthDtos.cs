@@ -62,7 +62,9 @@ public sealed record AuthResponse(
     string Email,
     string FullName,
     IReadOnlyCollection<string> Roles,
-    bool MustChangePassword);
+    bool MustChangePassword,
+    Guid? WarehouseId,
+    string? WarehouseName);
 
 public sealed record RegisterResponse(
     Guid UserId,

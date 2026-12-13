@@ -11,7 +11,9 @@ namespace AgriStore.Api.Controllers;
 [ApiController]
 [Authorize(Policy = AuthorizationPolicies.ManageOperations)]
 [Route("api/stock-transactions")]
-public sealed class StockTransactionsController(IStockTransactionService stockTransactionService) : ControllerBase
+public sealed class StockTransactionsController(
+    IStockTransactionService stockTransactionService,
+    IWarehouseScopeService warehouseScopeService) : ControllerBase
 {
     /// <summary>Lấy lịch sử phiếu giao dịch kho.</summary>
     [HttpGet]
@@ -21,7 +23,15 @@ public sealed class StockTransactionsController(IStockTransactionService stockTr
         [FromQuery] StockTransactionQuery query,
         CancellationToken cancellationToken)
     {
-        return Ok(await stockTransactionService.GetPagedAsync(query, cancellationToken));
+        var scope = await warehouseScopeService.ResolveAsync(
+            User,
+            query.WarehouseId,
+            cancellationToken);
+        if (!scope.IsAllowed) return Forbid();
+
+        return Ok(await stockTransactionService.GetPagedAsync(
+            query with { WarehouseId = scope.WarehouseId },
+            cancellationToken));
     }
 
     /// <summary>Lấy chi tiết một phiếu giao dịch kho.</summary>
@@ -33,7 +43,13 @@ public sealed class StockTransactionsController(IStockTransactionService stockTr
         CancellationToken cancellationToken)
     {
         var result = await stockTransactionService.GetByIdAsync(batchId, cancellationToken);
-        return result is null ? NotFound() : Ok(result);
+        if (result is null) return NotFound();
+
+        var scope = await warehouseScopeService.ResolveAsync(
+            User,
+            result.WarehouseId,
+            cancellationToken);
+        return scope.IsAllowed ? Ok(result) : Forbid();
     }
 
     /// <summary>Tạo phiếu giao dịch nhập, xuất, kiểm kê hoặc điều chỉnh.</summary>
@@ -45,8 +61,14 @@ public sealed class StockTransactionsController(IStockTransactionService stockTr
         CreateStockTransactionRequest request,
         CancellationToken cancellationToken)
     {
+        var scope = await warehouseScopeService.ResolveAsync(
+            User,
+            request.WarehouseId,
+            cancellationToken);
+        if (!scope.IsAllowed || !scope.WarehouseId.HasValue) return Forbid();
+
         var result = await stockTransactionService.CreateAsync(
-            request,
+            request with { WarehouseId = scope.WarehouseId.Value },
             GetCurrentUserId(),
             cancellationToken);
 
@@ -64,8 +86,28 @@ public sealed class StockTransactionsController(IStockTransactionService stockTr
         CreateStockTransferRequest request,
         CancellationToken cancellationToken)
     {
+        var sourceScope = await warehouseScopeService.ResolveAsync(
+            User,
+            request.SourceWarehouseId,
+            cancellationToken);
+        var destinationScope = await warehouseScopeService.ResolveAsync(
+            User,
+            request.DestinationWarehouseId,
+            cancellationToken);
+        if (!sourceScope.IsAllowed ||
+            !destinationScope.IsAllowed ||
+            !sourceScope.WarehouseId.HasValue ||
+            !destinationScope.WarehouseId.HasValue)
+        {
+            return Forbid();
+        }
+
         var result = await stockTransactionService.TransferAsync(
-            request,
+            request with
+            {
+                SourceWarehouseId = sourceScope.WarehouseId.Value,
+                DestinationWarehouseId = destinationScope.WarehouseId.Value
+            },
             GetCurrentUserId(),
             cancellationToken);
 

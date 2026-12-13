@@ -223,6 +223,9 @@ public sealed class ApiTestFactory : WebApplicationFactory<Program>
             WarehouseId = warehouse.Id,
             Quantity = quantity
         });
+        var staff = await dbContext.Users
+            .SingleAsync(user => user.Id == Guid.Parse(TestAuthHandler.StaffUserId));
+        staff.WarehouseId = warehouse.Id;
         await dbContext.SaveChangesAsync();
 
         return new SaleSeed(warehouse.Id, product.Id);
@@ -240,6 +243,9 @@ public sealed class ApiTestFactory : WebApplicationFactory<Program>
             IsActive = true
         };
         dbContext.Warehouses.Add(warehouse);
+        var staff = await dbContext.Users
+            .SingleAsync(user => user.Id == Guid.Parse(TestAuthHandler.StaffUserId));
+        staff.WarehouseId = warehouse.Id;
         await dbContext.SaveChangesAsync();
         return warehouse.Id;
     }
