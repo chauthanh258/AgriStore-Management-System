@@ -9,7 +9,7 @@ import { fallbackImage, formatCurrency } from "../../../lib/formatters";
 import type { Category, Product } from "../../../types/api";
 import { AccountMenu } from "./account-menu";
 import { UserNotificationLink } from "./user-notification-link";
-import { Phone, PhoneCall, ShoppingCart } from "lucide-react";
+import { ShoppingCart } from "lucide-react";
 
 export function SiteHeader() {
   const { count } = useCart();

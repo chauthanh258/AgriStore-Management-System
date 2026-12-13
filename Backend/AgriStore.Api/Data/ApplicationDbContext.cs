@@ -59,6 +59,10 @@ public class ApplicationDbContext : IdentityDbContext<
             entity.Property(user => user.MustChangePassword).HasDefaultValue(false);
             entity.Property(user => user.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
             entity.HasIndex(user => user.Email).IsUnique();
+            entity.HasOne<Warehouse>()
+                .WithMany()
+                .HasForeignKey(user => user.WarehouseId)
+                .OnDelete(DeleteBehavior.SetNull);
         });
 
         builder.Entity<ApplicationRole>(entity =>

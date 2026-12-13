@@ -35,6 +35,11 @@ public sealed class PurchaseOrderService(ApplicationDbContext dbContext) : IPurc
             ordersQuery = ordersQuery.Where(order => order.SupplierId == query.SupplierId.Value);
         }
 
+        if (query.WarehouseId.HasValue)
+        {
+            ordersQuery = ordersQuery.Where(order => order.WarehouseId == query.WarehouseId.Value);
+        }
+
         if (query.FromDate.HasValue)
         {
             var from = query.FromDate.Value.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);

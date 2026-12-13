@@ -9,7 +9,9 @@ namespace AgriStore.Api.Controllers;
 [ApiController]
 [Authorize(Policy = AuthorizationPolicies.ViewReports)]
 [Route("api/reports")]
-public sealed class ReportsController(IReportService reportService) : ControllerBase
+public sealed class ReportsController(
+    IReportService reportService,
+    IWarehouseScopeService warehouseScopeService) : ControllerBase
 {
     /// <summary>Báo cáo doanh thu theo ngày hoặc tháng từ các payment đã thanh toán.</summary>
     [HttpGet("revenue")]
@@ -21,7 +23,15 @@ public sealed class ReportsController(IReportService reportService) : Controller
     {
         try
         {
-            return Ok(await reportService.GetRevenueAsync(query, cancellationToken));
+            var scope = await warehouseScopeService.ResolveAsync(
+                User,
+                query.WarehouseId,
+                cancellationToken);
+            if (!scope.IsAllowed) return Forbid();
+
+            return Ok(await reportService.GetRevenueAsync(
+                query with { WarehouseId = scope.WarehouseId },
+                cancellationToken));
         }
         catch (ArgumentException exception)
         {
@@ -46,7 +56,15 @@ public sealed class ReportsController(IReportService reportService) : Controller
     {
         try
         {
-            return Ok(await reportService.GetGrossProfitAsync(query, cancellationToken));
+            var scope = await warehouseScopeService.ResolveAsync(
+                User,
+                query.WarehouseId,
+                cancellationToken);
+            if (!scope.IsAllowed) return Forbid();
+
+            return Ok(await reportService.GetGrossProfitAsync(
+                query with { WarehouseId = scope.WarehouseId },
+                cancellationToken));
         }
         catch (ArgumentException exception)
         {
@@ -69,7 +87,15 @@ public sealed class ReportsController(IReportService reportService) : Controller
     {
         try
         {
-            return Ok(await reportService.GetTopSellingProductsAsync(query, cancellationToken));
+            var scope = await warehouseScopeService.ResolveAsync(
+                User,
+                query.WarehouseId,
+                cancellationToken);
+            if (!scope.IsAllowed) return Forbid();
+
+            return Ok(await reportService.GetTopSellingProductsAsync(
+                query with { WarehouseId = scope.WarehouseId },
+                cancellationToken));
         }
         catch (ArgumentException exception)
         {
@@ -89,7 +115,15 @@ public sealed class ReportsController(IReportService reportService) : Controller
         [FromQuery] InventoryReportQuery query,
         CancellationToken cancellationToken)
     {
-        return Ok(await reportService.GetInventoryAsync(query, cancellationToken));
+        var scope = await warehouseScopeService.ResolveAsync(
+            User,
+            query.WarehouseId,
+            cancellationToken);
+        if (!scope.IsAllowed) return Forbid();
+
+        return Ok(await reportService.GetInventoryAsync(
+            query with { WarehouseId = scope.WarehouseId },
+            cancellationToken));
     }
 
     /// <summary>Summarizes order statuses and paid payment methods in a date range.</summary>
@@ -102,7 +136,15 @@ public sealed class ReportsController(IReportService reportService) : Controller
     {
         try
         {
-            return Ok(await reportService.GetSalesBreakdownAsync(query, cancellationToken));
+            var scope = await warehouseScopeService.ResolveAsync(
+                User,
+                query.WarehouseId,
+                cancellationToken);
+            if (!scope.IsAllowed) return Forbid();
+
+            return Ok(await reportService.GetSalesBreakdownAsync(
+                query with { WarehouseId = scope.WarehouseId },
+                cancellationToken));
         }
         catch (ArgumentException exception)
         {

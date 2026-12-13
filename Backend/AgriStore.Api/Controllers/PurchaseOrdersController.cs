@@ -10,7 +10,9 @@ namespace AgriStore.Api.Controllers;
 [ApiController]
 [Route("api/purchase-orders")]
 [Authorize(Policy = AuthorizationPolicies.ManageOperations)]
-public sealed class PurchaseOrdersController(IPurchaseOrderService purchaseOrderService) : ControllerBase
+public sealed class PurchaseOrdersController(
+    IPurchaseOrderService purchaseOrderService,
+    IWarehouseScopeService warehouseScopeService) : ControllerBase
 {
     [HttpGet]
     [ProducesResponseType(typeof(PurchaseOrderListResponse), StatusCodes.Status200OK)]
@@ -18,7 +20,15 @@ public sealed class PurchaseOrdersController(IPurchaseOrderService purchaseOrder
         [FromQuery] PurchaseOrderListQuery query,
         CancellationToken cancellationToken)
     {
-        return Ok(await purchaseOrderService.GetPagedAsync(query, cancellationToken));
+        var scope = await warehouseScopeService.ResolveAsync(
+            User,
+            query.WarehouseId,
+            cancellationToken);
+        if (!scope.IsAllowed) return Forbid();
+
+        return Ok(await purchaseOrderService.GetPagedAsync(
+            query with { WarehouseId = scope.WarehouseId },
+            cancellationToken));
     }
 
     [HttpGet("{id:guid}")]
@@ -27,7 +37,13 @@ public sealed class PurchaseOrdersController(IPurchaseOrderService purchaseOrder
     public async Task<ActionResult<PurchaseOrderResponse>> GetById(Guid id, CancellationToken cancellationToken)
     {
         var order = await purchaseOrderService.GetByIdAsync(id, cancellationToken);
-        return order is null ? NotFound() : Ok(order);
+        if (order is null) return NotFound();
+
+        var scope = await warehouseScopeService.ResolveAsync(
+            User,
+            order.WarehouseId,
+            cancellationToken);
+        return scope.IsAllowed ? Ok(order) : Forbid();
     }
 
     [HttpPost]
@@ -37,7 +53,15 @@ public sealed class PurchaseOrdersController(IPurchaseOrderService purchaseOrder
         PurchaseOrderRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await purchaseOrderService.CreateAsync(request, cancellationToken);
+        var scope = await warehouseScopeService.ResolveAsync(
+            User,
+            request.WarehouseId,
+            cancellationToken);
+        if (!scope.IsAllowed || !scope.WarehouseId.HasValue) return Forbid();
+
+        var result = await purchaseOrderService.CreateAsync(
+            request with { WarehouseId = scope.WarehouseId.Value },
+            cancellationToken);
         return result.Succeeded
             ? CreatedAtAction(nameof(GetById), new { id = result.Value!.Id }, result.Value)
             : Problem(result);
@@ -53,7 +77,25 @@ public sealed class PurchaseOrdersController(IPurchaseOrderService purchaseOrder
         PurchaseOrderRequest request,
         CancellationToken cancellationToken)
     {
-        var result = await purchaseOrderService.UpdateAsync(id, request, cancellationToken);
+        var existing = await purchaseOrderService.GetByIdAsync(id, cancellationToken);
+        if (existing is null) return NotFound();
+
+        var scope = await warehouseScopeService.ResolveAsync(
+            User,
+            existing.WarehouseId,
+            cancellationToken);
+        if (!scope.IsAllowed) return Forbid();
+
+        var requestedScope = await warehouseScopeService.ResolveAsync(
+            User,
+            request.WarehouseId,
+            cancellationToken);
+        if (!requestedScope.IsAllowed || !requestedScope.WarehouseId.HasValue) return Forbid();
+
+        var result = await purchaseOrderService.UpdateAsync(
+            id,
+            request with { WarehouseId = requestedScope.WarehouseId.Value },
+            cancellationToken);
         return result.Succeeded ? Ok(result.Value) : Problem(result);
     }
 
@@ -67,6 +109,15 @@ public sealed class PurchaseOrdersController(IPurchaseOrderService purchaseOrder
         PurchaseOrderLineRequest request,
         CancellationToken cancellationToken)
     {
+        var existing = await purchaseOrderService.GetByIdAsync(id, cancellationToken);
+        if (existing is null) return NotFound();
+
+        var scope = await warehouseScopeService.ResolveAsync(
+            User,
+            existing.WarehouseId,
+            cancellationToken);
+        if (!scope.IsAllowed) return Forbid();
+
         var result = await purchaseOrderService.AddDetailAsync(id, request, cancellationToken);
         return result.Succeeded ? Ok(result.Value) : Problem(result);
     }
@@ -80,6 +131,15 @@ public sealed class PurchaseOrdersController(IPurchaseOrderService purchaseOrder
         Guid detailId,
         CancellationToken cancellationToken)
     {
+        var existing = await purchaseOrderService.GetByIdAsync(id, cancellationToken);
+        if (existing is null) return NotFound();
+
+        var scope = await warehouseScopeService.ResolveAsync(
+            User,
+            existing.WarehouseId,
+            cancellationToken);
+        if (!scope.IsAllowed) return Forbid();
+
         var result = await purchaseOrderService.RemoveDetailAsync(id, detailId, cancellationToken);
         return result.Succeeded ? Ok(result.Value) : Problem(result);
     }
@@ -93,6 +153,15 @@ public sealed class PurchaseOrdersController(IPurchaseOrderService purchaseOrder
         Guid id,
         CancellationToken cancellationToken)
     {
+        var existing = await purchaseOrderService.GetByIdAsync(id, cancellationToken);
+        if (existing is null) return NotFound();
+
+        var scope = await warehouseScopeService.ResolveAsync(
+            User,
+            existing.WarehouseId,
+            cancellationToken);
+        if (!scope.IsAllowed) return Forbid();
+
         var result = await purchaseOrderService.MarkOrderedAsync(id, cancellationToken);
         return result.Succeeded ? Ok(result.Value) : Problem(result);
     }
@@ -107,6 +176,15 @@ public sealed class PurchaseOrdersController(IPurchaseOrderService purchaseOrder
         ReceivePurchaseOrderRequest request,
         CancellationToken cancellationToken)
     {
+        var existing = await purchaseOrderService.GetByIdAsync(id, cancellationToken);
+        if (existing is null) return NotFound();
+
+        var scope = await warehouseScopeService.ResolveAsync(
+            User,
+            existing.WarehouseId,
+            cancellationToken);
+        if (!scope.IsAllowed) return Forbid();
+
         var result = await purchaseOrderService.ReceiveAsync(
             id,
             request,

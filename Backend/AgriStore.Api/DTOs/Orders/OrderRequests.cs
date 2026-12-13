@@ -99,7 +99,8 @@ public sealed record OrderListQuery(
     string? Status = null,
     Guid? CustomerId = null,
     DateTime? FromDate = null,
-    DateTime? ToDate = null
+    DateTime? ToDate = null,
+    Guid? WarehouseId = null
 );
 
 public sealed record UpdateOrderStatusRequest(

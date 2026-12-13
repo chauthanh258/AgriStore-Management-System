@@ -20,6 +20,7 @@ import type { PurchaseOrder, PurchaseOrderLineRequest, PurchaseOrderListItem, Pu
 import { statusTone } from "../../../components/admin/resource-page";
 import { Check, ChevronLeft, ChevronRight, Eye, Pencil, Plus, Power, Trash2 } from "lucide-react";
 import PurchaseOrderDetailModal, { type UncertainAction } from "./purchase-order-detail";
+import { useAuth } from "../../../providers/auth-provider";
 
 const useMock = process.env.NEXT_PUBLIC_USE_MOCK_API !== "false";
 const pageSize = 10;
@@ -140,6 +141,7 @@ function getStatusLabel(status: string) {
 }
 
 export default function PurchaseOrdersPage() {
+  const { session } = useAuth();
   const [tab, setTab] = useState<"orders" | "suppliers">("orders");
   const [mockSupplierItemsState, setMockSupplierItemsState] = useState<Supplier[]>(mockSupplierItems);
   const [mockPurchaseOrders, setMockPurchaseOrders] = useState<PurchaseOrder[]>(initialMockPurchaseOrders);
@@ -183,7 +185,7 @@ export default function PurchaseOrdersPage() {
   const [purchaseOrderForm, setPurchaseOrderForm] = useState<PurchaseOrderFormState>(createEmptyPurchaseOrderForm);
   const purchaseOrderLoadRequestId = useRef(0);
   const supplierRequestKey = `${supplierPage}:${supplierReloadCount}`;
-  const orderRequestKey = `${page}:${statusFilter}:${searchFilter}:${supplierFilter}:${fromDateFilter}:${toDateFilter}:${ordersReloadCount}`;
+  const orderRequestKey = `${page}:${statusFilter}:${searchFilter}:${supplierFilter}:${fromDateFilter}:${toDateFilter}:${session?.warehouseId ?? ""}:${ordersReloadCount}`;
 
   useEffect(() => {
     if (useMock) return;
@@ -223,7 +225,8 @@ export default function PurchaseOrdersPage() {
       search: searchFilter.trim() || undefined,
       supplierId: supplierFilter || undefined,
       fromDate: fromDateFilter || undefined,
-      toDate: toDateFilter || undefined
+      toDate: toDateFilter || undefined,
+      warehouseId: session?.warehouseId ?? undefined
     })
       .then((result) => {
         if (!active) return;
@@ -248,7 +251,7 @@ export default function PurchaseOrdersPage() {
     return () => {
       active = false;
     };
-  }, [page, statusFilter, searchFilter, supplierFilter, fromDateFilter, toDateFilter, ordersReloadCount, orderRequestKey]);
+  }, [page, statusFilter, searchFilter, supplierFilter, fromDateFilter, toDateFilter, session?.warehouseId, ordersReloadCount, orderRequestKey]);
 
   const filteredMockOrders = mockPurchaseOrders
     .map((order) => ({
@@ -462,9 +465,12 @@ export default function PurchaseOrdersPage() {
       }
 
       if (requestId !== purchaseOrderLoadRequestId.current) return;
+      const scopedWarehouses = session?.warehouseId
+        ? activeWarehouses.filter((warehouse) => warehouse.id === session.warehouseId)
+        : activeWarehouses;
       setPurchaseOrderSuppliers(activeSuppliers);
       setPurchaseOrderProducts(activeProducts);
-      setPurchaseOrderWarehouses(activeWarehouses);
+      setPurchaseOrderWarehouses(scopedWarehouses);
 
       if (orderId && !order) {
         throw new Error("Không tìm thấy đơn nhập hàng cần sửa.");
@@ -472,14 +478,18 @@ export default function PurchaseOrdersPage() {
       if (order && order.status !== "Draft") {
         throw new Error("Chỉ có thể sửa đơn nhập hàng ở trạng thái Nháp.");
       }
+      if (order && session?.warehouseId && order.warehouseId !== session.warehouseId) {
+        throw new Error("Đơn nhập hàng không thuộc kho được gán cho tài khoản hiện tại.");
+      }
 
       setPurchaseOrderForm(order
         ? toPurchaseOrderForm(order)
         : {
             ...createEmptyPurchaseOrderForm(),
             supplierId: activeSuppliers[0]?.id ?? "",
-            warehouseId: activeWarehouses.find((warehouse) => warehouse.isDefault)?.id
-              ?? activeWarehouses[0]?.id
+            warehouseId: scopedWarehouses.find((warehouse) => warehouse.id === session?.warehouseId)?.id
+              ?? scopedWarehouses.find((warehouse) => warehouse.isDefault)?.id
+              ?? scopedWarehouses[0]?.id
               ?? ""
           });
     } catch (loadError: unknown) {
@@ -889,7 +899,7 @@ export default function PurchaseOrdersPage() {
                 </select>
               </label>
               <label className="font-semibold text-[#536156]">Kho nhận
-                <select required className="mt-1 w-full rounded-lg border p-3 font-normal" value={purchaseOrderForm.warehouseId} onChange={(event) => setPurchaseOrderForm((current) => ({ ...current, warehouseId: event.target.value }))}>
+                <select required disabled={Boolean(session?.warehouseId)} className="mt-1 w-full rounded-lg border p-3 font-normal" value={purchaseOrderForm.warehouseId} onChange={(event) => setPurchaseOrderForm((current) => ({ ...current, warehouseId: event.target.value }))}>
                   <option value="">Chọn kho nhận</option>
                   {purchaseOrderWarehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}
                 </select>

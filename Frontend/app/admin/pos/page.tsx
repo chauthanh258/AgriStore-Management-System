@@ -10,6 +10,7 @@ import { createPayment } from "../../../services/payments/payment.service";
 import { getProducts } from "../../../services/products/product.service";
 import { getInventories } from "../../../services/inventory/inventory.service";
 import { getWarehouses } from "../../../services/warehouses/warehouse.service";
+import { useAuth } from "../../../providers/auth-provider";
 import {
   applyOrderCoupon,
   createPosOrder,
@@ -21,6 +22,7 @@ const useMock = process.env.NEXT_PUBLIC_USE_MOCK_API !== "false";
 type PosCustomer = Pick<Customer, "id" | "fullName" | "phone"> & { memberTier?: string };
 
 export default function PosPage() {
+  const { session } = useAuth();
   const [productList, setProductList] = useState<Product[]>(() => useMock ? mockProducts : []);
   const [customerList, setCustomerList] = useState<PosCustomer[]>(() =>
     useMock
@@ -87,19 +89,26 @@ export default function PosPage() {
         setProductList(productResult.items);
         setCustomerList(customerResult.items.map(({ id, fullName, phone }) => ({ id, fullName, phone })));
         const activeWarehouses = warehouseResult.filter((warehouse) => warehouse.isActive);
-        setWarehouseList(activeWarehouses);
-        const defaultWarehouse = activeWarehouses.find((warehouse) => warehouse.isDefault);
-        if (activeWarehouses.length) {
-          await loadWarehouseStock((defaultWarehouse ?? activeWarehouses[0]).id);
+        const scopedWarehouses = session?.warehouseId
+          ? activeWarehouses.filter((warehouse) => warehouse.id === session.warehouseId)
+          : activeWarehouses;
+        setWarehouseList(scopedWarehouses);
+        const defaultWarehouse = scopedWarehouses.find((warehouse) => warehouse.isDefault);
+        if (scopedWarehouses.length) {
+          await loadWarehouseStock((defaultWarehouse ?? scopedWarehouses[0]).id);
         } else {
-          setLoadError("Không có kho đang hoạt động để xuất hàng.");
+          setLoadError(
+            session?.warehouseId
+              ? "Kho được gán cho tài khoản hiện tại không còn hoạt động."
+              : "Không có kho đang hoạt động để xuất hàng."
+          );
         }
       })
       .catch((error: unknown) =>
         setLoadError(error instanceof Error ? error.message : "Không thể tải sản phẩm và khách hàng.")
       )
       .finally(() => setLoading(false));
-  }, [loadWarehouseStock]);
+  }, [loadWarehouseStock, session?.warehouseId]);
 
   const visibleProducts = useMemo(
     () =>
@@ -282,7 +291,7 @@ export default function PosPage() {
                 className="mt-2 w-full rounded-lg border p-3 text-xs font-normal"
                 value={warehouseId}
                 onChange={(event) => { void loadWarehouseStock(event.target.value); setMessage(""); }}
-                disabled={loading || saving || warehouseList.length === 0}
+                disabled={loading || saving || warehouseList.length === 0 || Boolean(session?.warehouseId)}
               >
                 {warehouseList.map((warehouse) => (
                   <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>

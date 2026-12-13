@@ -26,6 +26,7 @@ public sealed class ReportService(ApplicationDbContext dbContext) : IReportServi
                 on payment.OrderId equals order.Id
             where payment.Status == "Paid" &&
                   order.Status != "Cancelled" &&
+                  (!query.WarehouseId.HasValue || order.WarehouseId == query.WarehouseId.Value) &&
                   payment.PaidAt >= fromUtc &&
                   payment.PaidAt < toExclusiveUtc
             select payment;
@@ -113,6 +114,7 @@ public sealed class ReportService(ApplicationDbContext dbContext) : IReportServi
                 on order.Id equals detail.OrderId
             where payment.Status == "Paid" &&
                   order.Status != "Cancelled" &&
+                  (!query.WarehouseId.HasValue || order.WarehouseId == query.WarehouseId.Value) &&
                   payment.PaidAt >= fromUtc &&
                   payment.PaidAt < toExclusiveUtc
             group detail by new
@@ -170,6 +172,7 @@ public sealed class ReportService(ApplicationDbContext dbContext) : IReportServi
                 on detail.ProductId equals product.Id
             where payment.Status == "Paid" &&
                   order.Status != "Cancelled" &&
+                  (!query.WarehouseId.HasValue || order.WarehouseId == query.WarehouseId.Value) &&
                   payment.PaidAt >= fromUtc &&
                   payment.PaidAt < toExclusiveUtc
             group detail by new
@@ -228,7 +231,10 @@ public sealed class ReportService(ApplicationDbContext dbContext) : IReportServi
 
         var orderStatusTotals = await dbContext.Orders
             .AsNoTracking()
-            .Where(order => order.OrderDate >= fromUtc && order.OrderDate < toExclusiveUtc)
+            .Where(order =>
+                order.OrderDate >= fromUtc &&
+                order.OrderDate < toExclusiveUtc &&
+                (!query.WarehouseId.HasValue || order.WarehouseId == query.WarehouseId.Value))
             .GroupBy(order => order.Status)
             .Select(group => new
             {
@@ -239,12 +245,15 @@ public sealed class ReportService(ApplicationDbContext dbContext) : IReportServi
             .OrderBy(item => item.Status)
             .ToListAsync(cancellationToken);
 
-        var paymentMethodTotals = await dbContext.Payments
-            .AsNoTracking()
-            .Where(payment =>
-                payment.Status == "Paid" &&
-                payment.PaidAt >= fromUtc &&
-                payment.PaidAt < toExclusiveUtc)
+        var paymentMethodTotals = await (
+            from payment in dbContext.Payments.AsNoTracking()
+            join order in dbContext.Orders.AsNoTracking()
+                on payment.OrderId equals order.Id
+            where payment.Status == "Paid" &&
+                  payment.PaidAt >= fromUtc &&
+                  payment.PaidAt < toExclusiveUtc &&
+                  (!query.WarehouseId.HasValue || order.WarehouseId == query.WarehouseId.Value)
+            select payment)
             .GroupBy(payment => payment.PaymentMethod)
             .Select(group => new
             {

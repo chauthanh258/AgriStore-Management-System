@@ -15,6 +15,7 @@ export async function getPurchaseOrders(params: {
   supplierId?: string;
   fromDate?: string;
   toDate?: string;
+  warehouseId?: string;
 } = {}) {
   const response = await apiClient.get<PurchaseOrderListResponse>("/api/purchase-orders", { params });
   return response.data;

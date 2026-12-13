@@ -13,6 +13,9 @@ public sealed record CreateStaffAccountRequest
     [Phone, MaxLength(50)]
     public string? PhoneNumber { get; init; }
 
+    [Required]
+    public required Guid WarehouseId { get; init; }
+
     [Required, RegularExpression("^(Manager|Staff)$")]
     public required string Role { get; init; }
 }

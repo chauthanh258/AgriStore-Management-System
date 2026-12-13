@@ -47,6 +47,11 @@ public sealed class OrderService(
                 order => order.CustomerId == query.CustomerId.Value);
         }
 
+        if (query.WarehouseId.HasValue)
+        {
+            ordersQuery = ordersQuery.Where(order => order.WarehouseId == query.WarehouseId.Value);
+        }
+
         if (query.FromDate.HasValue)
         {
             var fromDate = AsUtc(query.FromDate.Value);

@@ -10,7 +10,9 @@ namespace AgriStore.Api.Controllers;
 
 [ApiController]
 [Route("api/orders")]
-public sealed class OrdersController(IOrderService orderService) : ControllerBase
+public sealed class OrdersController(
+    IOrderService orderService,
+    IWarehouseScopeService warehouseScopeService) : ControllerBase
 {
     [HttpGet]
     [Authorize(Policy = AuthorizationPolicies.ManageOperations)]
@@ -19,7 +21,15 @@ public sealed class OrdersController(IOrderService orderService) : ControllerBas
         [FromQuery] OrderListQuery query,
         CancellationToken cancellationToken)
     {
-        var result = await orderService.GetPagedAsync(query, cancellationToken);
+        var scope = await warehouseScopeService.ResolveAsync(
+            User,
+            query.WarehouseId,
+            cancellationToken);
+        if (!scope.IsAllowed) return Forbid();
+
+        var result = await orderService.GetPagedAsync(
+            query with { WarehouseId = scope.WarehouseId },
+            cancellationToken);
         return Ok(result);
     }
 
@@ -32,8 +42,13 @@ public sealed class OrdersController(IOrderService orderService) : ControllerBas
         CancellationToken cancellationToken)
     {
         var order = await orderService.GetByIdAsync(id, cancellationToken);
+        if (order is null) return NotFound();
 
-        return order is null ? NotFound() : Ok(order);
+        var scope = await warehouseScopeService.ResolveAsync(
+            User,
+            order.WarehouseId,
+            cancellationToken);
+        return scope.IsAllowed ? Ok(order) : Forbid();
     }
 
     [HttpPost("pos")]
@@ -47,8 +62,14 @@ public sealed class OrdersController(IOrderService orderService) : ControllerBas
     {
         try
         {
+            var scope = await warehouseScopeService.ResolveAsync(
+                User,
+                request.WarehouseId,
+                cancellationToken);
+            if (!scope.IsAllowed) return Forbid();
+
             var order = await orderService.CreatePosAsync(
-                request,
+                request with { WarehouseId = scope.WarehouseId },
                 GetCurrentUserId(),
                 cancellationToken);
 
@@ -139,9 +160,24 @@ public sealed class OrdersController(IOrderService orderService) : ControllerBas
     {
         try
         {
+            var existing = await orderService.GetByIdAsync(id, cancellationToken);
+            if (existing is null) return NotFound();
+
+            var scope = await warehouseScopeService.ResolveAsync(
+                User,
+                existing.WarehouseId,
+                cancellationToken);
+            if (!scope.IsAllowed) return Forbid();
+
+            var requestedScope = await warehouseScopeService.ResolveAsync(
+                User,
+                request.WarehouseId,
+                cancellationToken);
+            if (!requestedScope.IsAllowed) return Forbid();
+
             var order = await orderService.UpdateAsync(
                 id,
-                request,
+                request with { WarehouseId = requestedScope.WarehouseId },
                 cancellationToken);
 
             return order is null ? NotFound() : Ok(order);
@@ -183,6 +219,15 @@ public sealed class OrdersController(IOrderService orderService) : ControllerBas
     {
         try
         {
+            var existing = await orderService.GetByIdAsync(id, cancellationToken);
+            if (existing is null) return NotFound();
+
+            var scope = await warehouseScopeService.ResolveAsync(
+                User,
+                existing.WarehouseId,
+                cancellationToken);
+            if (!scope.IsAllowed) return Forbid();
+
             var order = await orderService.UpdateStatusAsync(
                 id,
                 request,
@@ -227,6 +272,15 @@ public sealed class OrdersController(IOrderService orderService) : ControllerBas
     {
         try
         {
+            var existing = await orderService.GetByIdAsync(id, cancellationToken);
+            if (existing is null) return NotFound();
+
+            var scope = await warehouseScopeService.ResolveAsync(
+                User,
+                existing.WarehouseId,
+                cancellationToken);
+            if (!scope.IsAllowed) return Forbid();
+
             var order = await orderService.ApplyCouponAsync(id, request, cancellationToken);
             return order is null ? NotFound() : Ok(order);
         }
@@ -265,7 +319,15 @@ public sealed class OrdersController(IOrderService orderService) : ControllerBas
     {
         try
         {
-            return Ok(await orderService.GetPosCouponPreviewAsync(request, cancellationToken));
+            var scope = await warehouseScopeService.ResolveAsync(
+                User,
+                request.WarehouseId,
+                cancellationToken);
+            if (!scope.IsAllowed) return Forbid();
+
+            return Ok(await orderService.GetPosCouponPreviewAsync(
+                request with { WarehouseId = scope.WarehouseId },
+                cancellationToken));
         }
         catch (ArgumentException exception)
         {

@@ -143,7 +143,7 @@ public sealed class AuthService(
                 "Email hoặc mật khẩu không chính xác.");
         }
 
-        return CreateTokenResult(user, GetPortalRoles(roles, portal), portal);
+        return await CreateTokenResultAsync(user, GetPortalRoles(roles, portal), portal);
     }
 
     public async Task<AuthServiceResult<PasswordResetResponse>> ChangePasswordAsync(
@@ -285,10 +285,10 @@ public sealed class AuthService(
                 "Refresh token không hợp lệ hoặc đã hết hạn.");
         }
 
-        return CreateTokenResult(user, GetPortalRoles(roles, portal), portal);
+        return await CreateTokenResultAsync(user, GetPortalRoles(roles, portal), portal);
     }
 
-    private AuthServiceResult<AuthResponse> CreateTokenResult(
+    private async Task<AuthServiceResult<AuthResponse>> CreateTokenResultAsync(
         ApplicationUser user,
         IList<string> roles,
         AuthPortal portal)
@@ -299,6 +299,13 @@ public sealed class AuthService(
         var accessToken = CreateToken(user, roles, AccessTokenType, portal, accessExpiresAt);
         var refreshExpiresAt = now.Add(GetRefreshTokenLifetime());
         var refreshToken = CreateToken(user, roles, RefreshTokenType, portal, refreshExpiresAt);
+        var warehouseName = user.WarehouseId.HasValue
+            ? await dbContext.Warehouses
+                .AsNoTracking()
+                .Where(warehouse => warehouse.Id == user.WarehouseId.Value)
+                .Select(warehouse => warehouse.Name)
+                .SingleOrDefaultAsync()
+            : null;
 
         return AuthServiceResult<AuthResponse>.Success(
             new AuthResponse(
@@ -308,7 +315,9 @@ public sealed class AuthService(
                 user.Email!,
                 user.FullName,
                 roles.ToArray(),
-                user.MustChangePassword),
+                user.MustChangePassword,
+                user.WarehouseId,
+                warehouseName),
             refreshToken);
     }
 

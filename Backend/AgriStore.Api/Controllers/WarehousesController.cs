@@ -9,14 +9,24 @@ namespace AgriStore.Api.Controllers;
 [ApiController]
 [Route("api/[controller]")]
 [Authorize(Policy = AuthorizationPolicies.ManageOperations)]
-public sealed class WarehousesController(IWarehouseService warehouseService) : ControllerBase
+public sealed class WarehousesController(
+    IWarehouseService warehouseService,
+    IWarehouseScopeService warehouseScopeService) : ControllerBase
 {
     [HttpGet]
     [ProducesResponseType(typeof(IEnumerable<WarehouseResponse>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetAll(CancellationToken cancellationToken)
     {
+        var scope = await warehouseScopeService.ResolveAsync(
+            User,
+            null,
+            cancellationToken);
+        if (!scope.IsAllowed) return Forbid();
+
         var result = await warehouseService.GetAllAsync(cancellationToken);
-        return Ok(result);
+        return Ok(scope.WarehouseId.HasValue
+            ? result.Where(warehouse => warehouse.Id == scope.WarehouseId.Value)
+            : result);
     }
 
     [HttpGet("{id:guid}")]
@@ -24,6 +34,12 @@ public sealed class WarehousesController(IWarehouseService warehouseService) : C
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetById(Guid id, CancellationToken cancellationToken)
     {
+        var scope = await warehouseScopeService.ResolveAsync(
+            User,
+            id,
+            cancellationToken);
+        if (!scope.IsAllowed) return Forbid();
+
         var result = await warehouseService.GetByIdAsync(id, cancellationToken);
         if (result == null) return NotFound(new { message = "Không tìm thấy kho hàng." });
         return Ok(result);

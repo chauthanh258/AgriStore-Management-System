@@ -36,6 +36,7 @@ import {
   updateWarehouse
 } from "../../../services/warehouses/warehouse.service";
 import StockTransactionsPanel from "./stock-transactions-panel";
+import { useAuth } from "../../../providers/auth-provider";
 import type {
   CreateWarehouseRequest,
   InventoryItem,
@@ -93,6 +94,8 @@ function formatQuantity(value: number) {
 }
 
 export default function InventoryPage() {
+  const {  hasPermission, permissionError,session } = useAuth();
+  const canEdit = hasPermission("users.assign_roles");
   const [activeTab, setActiveTab] = useState<"inventory" | "transactions">("inventory");
   const [allWarehouses, setAllWarehouses] = useState<Warehouse[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
@@ -110,7 +113,6 @@ export default function InventoryPage() {
   const [transactionReloadCount, setTransactionReloadCount] = useState(0);
   const [transactionPage, setTransactionPage] = useState(1);
   const [successMessage, setSuccessMessage] = useState("");
-
   const [createWarehouseModalOpen, setCreateWarehouseModalOpen] = useState(false);
   const [createWarehouseForm, setCreateWarehouseForm] = useState<CreateWarehouseRequest>({
     name: "",
@@ -202,13 +204,18 @@ export default function InventoryPage() {
         if (!active) return;
         setWarehousesLoadFailed(false);
         setWarehouseError("");
-        setAllWarehouses(result);
-        const activeWarehouses = result.filter((warehouse) => warehouse.isActive);
+        const scopedWarehouses = session?.warehouseId
+          ? result.filter((warehouse) => warehouse.id === session.warehouseId)
+          : result;
+        setAllWarehouses(scopedWarehouses);
+        const activeWarehouses = scopedWarehouses.filter((warehouse) => warehouse.isActive);
         setWarehouses(activeWarehouses);
         setSelectedWarehouseId((current) =>
           activeWarehouses.some((warehouse) => warehouse.id === current)
             ? current
-            : activeWarehouses.find((warehouse) => warehouse.isDefault)?.id ?? ""
+            : activeWarehouses.find((warehouse) => warehouse.id === session?.warehouseId)?.id ??
+              activeWarehouses.find((warehouse) => warehouse.isDefault)?.id ??
+              ""
         );
       })
       .catch((error: unknown) => {
@@ -224,7 +231,7 @@ export default function InventoryPage() {
     return () => {
       active = false;
     };
-  }, [warehouseReloadCount]);
+  }, [session?.warehouseId, warehouseReloadCount]);
 
   useEffect(() => {
     if (!warehousesReady || warehousesLoadFailed) return;
@@ -667,8 +674,9 @@ export default function InventoryPage() {
         description={activeTab === "inventory"
           ? "Theo dõi số lượng thực tế, lượng giữ chỗ và tồn khả dụng theo từng kho."
           : "Tra cứu lịch sử và lập phiếu giao dịch kho theo từng kho, sản phẩm."}
-        action={activeTab === "inventory" ? (
-          <div className="flex flex-wrap items-center justify-end gap-2">
+        action={activeTab === "inventory" && canEdit ? (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+          {/* {canEdit && ( */}
             <button
               type="button"
               onClick={openCreateWarehouseModal}
@@ -685,6 +693,7 @@ export default function InventoryPage() {
             >
               <ArrowLeftRight className="h-4 w-4" /> Chuyển kho
             </button>
+        {/* )} */}
             {warehousesReady && !warehousesLoadFailed && warehouses.length < 2 && (
               <small className="w-full text-right text-[10px] text-[#66736a]">
                 Cần ít nhất hai kho đang hoạt động.
@@ -717,7 +726,7 @@ export default function InventoryPage() {
 
       {activeTab === "inventory" ? (
       <>
-      <Panel title="Danh sách kho">
+      <Panel title="Danh sách kho" className="mb-5">
         <p className="mb-4 text-xs text-[#66736a]">
           Quản lý kho đang hoạt động và ngừng hoạt động. Chỉ kho đang hoạt động xuất hiện trong các lựa chọn nghiệp vụ.
         </p>
@@ -748,7 +757,7 @@ export default function InventoryPage() {
                     {warehouse.phone ? ` · ${warehouse.phone}` : ""}
                   </small>
                 </div>
-                <div className="flex flex-wrap gap-2">
+                {canEdit && (<div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={() => openEditWarehouseModal(warehouse)}
@@ -774,7 +783,7 @@ export default function InventoryPage() {
                   >
                     <Trash2 className="h-3.5 w-3.5" /> Xóa
                   </button>
-                </div>
+                </div>)}
               </div>
             ))}
           </div>
@@ -820,9 +829,10 @@ export default function InventoryPage() {
                 setPage(1);
                 setSuccessMessage("");
               }}
+              disabled={Boolean(session?.warehouseId)}
               className="rounded border border-[#dfe8dd] bg-white p-2 text-xs"
             >
-              <option value="">Tất cả kho</option>
+              {!session?.warehouseId && <option value="">Tất cả kho</option>}
               {warehouses.map((warehouse) => (
                 <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>
               ))}

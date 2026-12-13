@@ -186,6 +186,9 @@ namespace AgriStore.Api.Data.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
 
+                    b.Property<Guid?>("WarehouseId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
 
                     b.HasIndex("Email")
@@ -197,6 +200,8 @@ namespace AgriStore.Api.Data.Migrations
                     b.HasIndex("NormalizedUserName")
                         .IsUnique()
                         .HasDatabaseName("UserNameIndex");
+
+                    b.HasIndex("WarehouseId");
 
                     b.ToTable("Users", (string)null);
                 });
@@ -1449,6 +1454,14 @@ namespace AgriStore.Api.Data.Migrations
                         .HasForeignKey("CustomerId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("AgriStore.Api.Domain.Entities.ApplicationUser", b =>
+                {
+                    b.HasOne("AgriStore.Api.Domain.Entities.Warehouse", null)
+                        .WithMany()
+                        .HasForeignKey("WarehouseId")
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("AgriStore.Api.Domain.Entities.ApplicationUserRole", b =>

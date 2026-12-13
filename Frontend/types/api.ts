@@ -405,6 +405,7 @@ export interface OrderListQuery {
   customerId?: string;
   fromDate?: string;
   toDate?: string;
+  warehouseId?: string;
 }
 
 export interface UpdateOrderStatusRequest {
@@ -658,6 +659,8 @@ export interface AuthResponse {
   fullName: string;
   roles: string[];
   mustChangePassword: boolean;
+  warehouseId: string | null;
+  warehouseName: string | null;
 }
 
 export interface RegisterRequest {
@@ -671,6 +674,7 @@ export interface CreateStaffAccountRequest {
   fullName: string;
   email: string;
   phoneNumber?: string;
+  warehouseId: string;
   role: "Manager" | "Staff";
 }
 
@@ -697,6 +701,8 @@ export interface UserResponse {
   createdAt: string;
   updatedAt: string | null;
   roles: string[];
+  warehouseId: string | null;
+  warehouseName: string | null;
 }
 
 export interface UpdateUserRequest {
@@ -705,6 +711,7 @@ export interface UpdateUserRequest {
   phoneNumber?: string;
   avatar?: string;
   roles?: string[];
+  warehouseId?: string | null;
 }
 
 export interface UpdateOwnProfileRequest {

@@ -43,6 +43,13 @@ public sealed class UserService(
             return UserServiceResult<StaffAccountCreatedResponse>.Failure(403, "Manager chỉ được tạo tài khoản Staff.");
         }
 
+        if (!await IsActiveWarehouseAsync(request.WarehouseId, cancellationToken))
+        {
+            return UserServiceResult<StaffAccountCreatedResponse>.Failure(
+                400,
+                "Kho được chọn không tồn tại hoặc không đang hoạt động.");
+        }
+
         var email = request.Email.Trim();
         if (await userManager.FindByEmailAsync(email) is not null)
         {
@@ -61,6 +68,7 @@ public sealed class UserService(
             Email = email,
             FullName = request.FullName.Trim(),
             PhoneNumber = string.IsNullOrWhiteSpace(request.PhoneNumber) ? null : request.PhoneNumber.Trim(),
+            WarehouseId = request.WarehouseId,
             IsActive = true,
             MustChangePassword = true,
             CreatedAt = DateTime.UtcNow
@@ -243,6 +251,19 @@ public sealed class UserService(
             return UserServiceResult<UserResponse>.Failure(403, "Manager không được gán role Admin.");
         }
 
+        var requiresWarehouse = requestedRoles.Any(role =>
+            role.Equals(SystemRoles.Manager, StringComparison.OrdinalIgnoreCase) ||
+            role.Equals(SystemRoles.Staff, StringComparison.OrdinalIgnoreCase));
+        var warehouseId = request.WarehouseId ?? user.WarehouseId;
+        if (requiresWarehouse &&
+            (!warehouseId.HasValue ||
+             !await IsActiveWarehouseAsync(warehouseId.Value, cancellationToken)))
+        {
+            return UserServiceResult<UserResponse>.Failure(
+                400,
+                "Nhân viên Manager hoặc Staff phải được gán một kho đang hoạt động.");
+        }
+
         var normalizedEmail = userManager.NormalizeEmail(request.Email);
         var emailInUse = await dbContext.Users
             .AsNoTracking()
@@ -256,6 +277,7 @@ public sealed class UserService(
         user.FullName = request.FullName.Trim();
         user.PhoneNumber = string.IsNullOrWhiteSpace(request.PhoneNumber) ? null : request.PhoneNumber.Trim();
         user.Avatar = string.IsNullOrWhiteSpace(request.Avatar) ? null : request.Avatar.Trim();
+        user.WarehouseId = requiresWarehouse ? warehouseId : null;
         user.UpdatedAt = DateTime.UtcNow;
 
         var emailResult = await userManager.SetEmailAsync(user, request.Email.Trim());
@@ -432,7 +454,11 @@ public sealed class UserService(
             return UserServiceResult<UserRolesResponse>.Failure(400, "User phải có ít nhất một role.");
         }
 
-        var validation = await ValidateRoleChangeAsync(user, requestedRoles, actorRoles);
+        var validation = await ValidateRoleChangeAsync(
+            user,
+            requestedRoles,
+            actorRoles,
+            cancellationToken);
         if (validation is not null)
         {
             return validation;
@@ -443,7 +469,12 @@ public sealed class UserService(
         var rolesToAdd = requestedRoles.Except(currentRoles, StringComparer.OrdinalIgnoreCase).ToArray();
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
-        var result = await ApplyRoleChangesAsync(user, rolesToRemove, rolesToAdd);
+        var result = await ApplyRoleChangesAsync(
+            user,
+            rolesToRemove,
+            rolesToAdd,
+            requestedRoles,
+            cancellationToken);
         if (!result.Succeeded)
         {
             await transaction.RollbackAsync(cancellationToken);
@@ -479,13 +510,31 @@ public sealed class UserService(
             return UserServiceResult<UserRolesResponse>.Failure(409, "User đã được gán role này.");
         }
 
-        var validation = await ValidateRoleChangeAsync(user, [.. currentRoles, normalizedRole], actorRoles);
+        var requestedRoles = currentRoles.Append(normalizedRole).ToArray();
+        var validation = await ValidateRoleChangeAsync(
+            user,
+            requestedRoles,
+            actorRoles,
+            cancellationToken);
         if (validation is not null)
         {
             return validation;
         }
 
-        var result = await ApplyRoleChangesAsync(user, [], [normalizedRole]);
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var result = await ApplyRoleChangesAsync(
+            user,
+            [],
+            [normalizedRole],
+            requestedRoles,
+            cancellationToken);
+        if (!result.Succeeded)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return result;
+        }
+
+        await transaction.CommitAsync(cancellationToken);
         return result.Succeeded
             ? UserServiceResult<UserRolesResponse>.Success(new UserRolesResponse(
                 user.Id,
@@ -528,7 +577,11 @@ public sealed class UserService(
         var requestedRoles = currentRoles
             .Where(item => !string.Equals(item, currentRole, StringComparison.OrdinalIgnoreCase))
             .ToArray();
-        var validation = await ValidateRoleChangeAsync(user, requestedRoles, actorRoles);
+        var validation = await ValidateRoleChangeAsync(
+            user,
+            requestedRoles,
+            actorRoles,
+            cancellationToken);
         if (validation is not null)
         {
             return validation;
@@ -540,7 +593,20 @@ public sealed class UserService(
             return UserServiceResult<UserRolesResponse>.Failure(409, "Không thể xóa role Admin cuối cùng.");
         }
 
-        var result = await ApplyRoleChangesAsync(user, [currentRole], []);
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var result = await ApplyRoleChangesAsync(
+            user,
+            [currentRole],
+            [],
+            requestedRoles,
+            cancellationToken);
+        if (!result.Succeeded)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return result;
+        }
+
+        await transaction.CommitAsync(cancellationToken);
         return result.Succeeded
             ? UserServiceResult<UserRolesResponse>.Success(new UserRolesResponse(
                 user.Id,
@@ -551,7 +617,8 @@ public sealed class UserService(
     private async Task<UserServiceResult<UserRolesResponse>?> ValidateRoleChangeAsync(
         ApplicationUser user,
         IReadOnlyCollection<string> requestedRoles,
-        IReadOnlyCollection<string> actorRoles)
+        IReadOnlyCollection<string> actorRoles,
+        CancellationToken cancellationToken)
     {
         foreach (var role in requestedRoles)
         {
@@ -580,13 +647,27 @@ public sealed class UserService(
             }
         }
 
+        var requiresWarehouse = requestedRoles.Any(role =>
+            role.Equals(SystemRoles.Manager, StringComparison.OrdinalIgnoreCase) ||
+            role.Equals(SystemRoles.Staff, StringComparison.OrdinalIgnoreCase));
+        if (requiresWarehouse &&
+            (!user.WarehouseId.HasValue ||
+             !await IsActiveWarehouseAsync(user.WarehouseId.Value, cancellationToken)))
+        {
+            return UserServiceResult<UserRolesResponse>.Failure(
+                400,
+                "Nhân viên Manager hoặc Staff phải được gán một kho đang hoạt động.");
+        }
+
         return null;
     }
 
     private async Task<UserServiceResult<UserRolesResponse>> ApplyRoleChangesAsync(
         ApplicationUser user,
         IReadOnlyCollection<string> rolesToRemove,
-        IReadOnlyCollection<string> rolesToAdd)
+        IReadOnlyCollection<string> rolesToAdd,
+        IReadOnlyCollection<string> requestedRoles,
+        CancellationToken cancellationToken)
     {
         if (rolesToRemove.Count > 0)
         {
@@ -603,6 +684,22 @@ public sealed class UserService(
             if (!addResult.Succeeded)
             {
                 return UserServiceResult<UserRolesResponse>.Failure(400, addResult.Errors.Select(error => error.Description).ToArray());
+            }
+
+            var requiresWarehouse = requestedRoles.Any(role =>
+                role.Equals(SystemRoles.Manager, StringComparison.OrdinalIgnoreCase) ||
+                role.Equals(SystemRoles.Staff, StringComparison.OrdinalIgnoreCase));
+            if (!requiresWarehouse && user.WarehouseId.HasValue)
+            {
+                user.WarehouseId = null;
+                user.UpdatedAt = DateTime.UtcNow;
+                var updateResult = await userManager.UpdateAsync(user);
+                if (!updateResult.Succeeded)
+                {
+                    return UserServiceResult<UserRolesResponse>.Failure(
+                        400,
+                        updateResult.Errors.Select(error => error.Description).ToArray());
+                }
             }
         }
 
@@ -658,6 +755,13 @@ public sealed class UserService(
     private async Task<UserResponse> MapUserAsync(ApplicationUser user)
     {
         var roles = await userManager.GetRolesAsync(user);
+        var warehouseName = user.WarehouseId.HasValue
+            ? await dbContext.Warehouses
+                .AsNoTracking()
+                .Where(warehouse => warehouse.Id == user.WarehouseId.Value)
+                .Select(warehouse => warehouse.Name)
+                .SingleOrDefaultAsync()
+            : null;
         return new UserResponse(
             user.Id,
             user.UserName,
@@ -670,6 +774,18 @@ public sealed class UserService(
             user.UpdatedAt.HasValue
                 ? new DateTimeOffset(DateTime.SpecifyKind(user.UpdatedAt.Value, DateTimeKind.Utc))
                 : null,
-            roles.ToArray());
+            roles.ToArray(),
+            user.WarehouseId,
+            warehouseName);
     }
+
+    private async Task<bool> IsActiveWarehouseAsync(
+        Guid warehouseId,
+        CancellationToken cancellationToken) =>
+        warehouseId != Guid.Empty &&
+        await dbContext.Warehouses
+            .AsNoTracking()
+            .AnyAsync(
+                warehouse => warehouse.Id == warehouseId && warehouse.IsActive,
+                cancellationToken);
 }

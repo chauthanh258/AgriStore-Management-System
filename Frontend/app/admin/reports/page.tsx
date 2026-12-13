@@ -15,6 +15,7 @@ import { products } from "../../../data/mock";
 import { downloadExcelReport } from "../../../lib/excel-export";
 import { formatCurrency } from "../../../lib/formatters";
 import { useToast } from "../../../providers/toast-provider";
+import { useAuth } from "../../../providers/auth-provider";
 import { getWarehouses } from "../../../services/warehouses/warehouse.service";
 import {
   getInventoryReport,
@@ -65,6 +66,7 @@ function defaultFilters(): ReportFilters {
 }
 
 export default function ReportsPage() {
+  const { session } = useAuth();
   const showToast = useToast();
   const [activeTab, setActiveTab] = useState<ReportTab>("revenue");
   const [report, setReport] = useState<ApiRevenueReport | null>(null);
@@ -85,7 +87,18 @@ export default function ReportsPage() {
     if (useMock) return;
     let active = true;
     getWarehouses()
-      .then((result) => active && setWarehouses(result))
+      .then((result) => {
+        if (!active) return;
+        const scopedWarehouses = session?.warehouseId
+          ? result.filter((warehouse) => warehouse.id === session.warehouseId)
+          : result;
+        setWarehouses(scopedWarehouses);
+        setWarehouseId((current) =>
+          scopedWarehouses.some((warehouse) => warehouse.id === current)
+            ? current
+            : session?.warehouseId ?? ""
+        );
+      })
       .catch((loadError: unknown) => {
         if (active) {
           const message = loadError instanceof Error ? loadError.message : "Không thể tải danh sách kho.";
@@ -96,22 +109,27 @@ export default function ReportsPage() {
     return () => {
       active = false;
     };
-  }, [showToast]);
+  }, [session?.warehouseId, showToast]);
 
   useEffect(() => {
     if (useMock) return;
     let active = true;
     const request = activeTab === "revenue"
       ? Promise.all([
-          getRevenueReport(appliedFilters),
+          getRevenueReport({
+            ...appliedFilters,
+            warehouseId: warehouseId || undefined
+          }),
           getGrossProfitReport({
             fromDate: appliedFilters.fromDate,
-            toDate: appliedFilters.toDate
+            toDate: appliedFilters.toDate,
+            warehouseId: warehouseId || undefined
           }),
           getTopSellingProducts({
             fromDate: appliedFilters.fromDate,
             toDate: appliedFilters.toDate,
-            limit: 20
+            limit: 20,
+            warehouseId: warehouseId || undefined
           })
         ]).then(([nextReport, nextGrossProfit, nextProducts]) => {
           if (active) {
@@ -124,7 +142,8 @@ export default function ReportsPage() {
         ? getTopSellingProducts({
             fromDate: appliedFilters.fromDate,
             toDate: appliedFilters.toDate,
-            limit: 100
+            limit: 100,
+            warehouseId: warehouseId || undefined
           }).then((result) => active && setTopProducts(result))
         : activeTab === "inventory"
           ? getInventoryReport({
@@ -133,7 +152,8 @@ export default function ReportsPage() {
             }).then((result) => active && setInventory(result))
           : getSalesBreakdown({
               fromDate: appliedFilters.fromDate,
-              toDate: appliedFilters.toDate
+              toDate: appliedFilters.toDate,
+              warehouseId: warehouseId || undefined
             }).then((result) => active && setSales(result));
 
     request
@@ -408,8 +428,8 @@ export default function ReportsPage() {
               <>
                 <div className="mb-4 flex flex-wrap items-center gap-3 text-xs">
                   <label>Kho
-                    <select value={warehouseId} onChange={(event) => { setWarehouseId(event.target.value); setLoading(true); setError(""); }} className="ml-2 rounded border p-2">
-                      <option value="">Tất cả kho</option>
+                    <select disabled={Boolean(session?.warehouseId)} value={warehouseId} onChange={(event) => { setWarehouseId(event.target.value); setLoading(true); setError(""); }} className="ml-2 rounded border p-2">
+                      {!session?.warehouseId && <option value="">Tất cả kho</option>}
                       {warehouses.map((warehouse) => <option value={warehouse.id} key={warehouse.id}>{warehouse.name}</option>)}
                     </select>
                   </label>

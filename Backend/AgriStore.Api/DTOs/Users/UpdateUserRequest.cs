@@ -23,4 +23,7 @@ public sealed record UpdateUserRequest
 
     /// <summary>Danh sách role được gán cho user.</summary>
     public IReadOnlyCollection<string>? Roles { get; init; }
+
+    /// <summary>Kho duy nhất mà nhân viên phụ trách.</summary>
+    public Guid? WarehouseId { get; init; }
 }
