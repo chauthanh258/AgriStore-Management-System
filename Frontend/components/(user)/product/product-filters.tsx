@@ -1,20 +1,30 @@
-import type { Category } from "../../../types/api";
+import type { Category, Unit } from "../../../types/api";
 
 export function ProductFilters({
   categories,
+  units,
   selectedCategory,
+  selectedUnit,
   minPrice,
   maxPrice,
+  unitLoading,
+  unitError,
   onCategoryChange,
+  onUnitChange,
   onPriceChange,
   onReset,
   onApply
 }: {
   categories: Category[];
+  units: Unit[];
   selectedCategory: string | null;
+  selectedUnit: string | null;
   minPrice?: number;
   maxPrice?: number;
+  unitLoading: boolean;
+  unitError: boolean;
   onCategoryChange: (id: string | null) => void;
+  onUnitChange: (id: string | null) => void;
   onPriceChange: (minPrice?: number, maxPrice?: number) => void;
   onReset: () => void;
   onApply: () => void;
@@ -82,11 +92,33 @@ export function ProductFilters({
       </div>
       <b className="mt-6 block text-[10px] uppercase tracking-wider text-[var(--muted)]">Đơn vị tính</b>
       <div className="mt-2 flex flex-wrap gap-2">
-        {["Kg", "Hộp", "Bó", "Túi", "Thùng"].map((unit) => (
-          <span className="rounded-md bg-[var(--bg)] px-2 py-1 text-[10px] text-[var(--muted)]" key={unit}>
-            {unit}
-          </span>
-        ))}
+        {unitLoading ? (
+          <span className="text-xs text-[var(--muted)]">Đang tải đơn vị...</span>
+        ) : unitError ? (
+          <span className="text-xs text-[#a64220]">Không thể tải đơn vị.</span>
+        ) : units.length ? (
+          units.map((unit) => (
+            <label
+              className={`cursor-pointer rounded-md px-2 py-1 text-[10px] transition focus-within:ring-2 focus-within:ring-[var(--green)] ${
+                selectedUnit === unit.id
+                  ? "bg-[var(--green)] font-semibold text-white"
+                  : "bg-[var(--bg)] text-[var(--muted)] hover:bg-[var(--mint)]"
+              }`}
+              key={unit.id}
+              title={unit.name}
+            >
+              <input
+                className="sr-only"
+                type="checkbox"
+                checked={selectedUnit === unit.id}
+                onChange={() => onUnitChange(selectedUnit === unit.id ? null : unit.id)}
+              />
+              {unit.symbol || unit.name}
+            </label>
+          ))
+        ) : (
+          <span className="text-xs text-[var(--muted)]">Chưa có đơn vị tính.</span>
+        )}
       </div>
       <button
         className="mt-6 w-full rounded-lg bg-[var(--green)] px-3 py-3 text-xs font-bold text-white hover:bg-[var(--deep)]"

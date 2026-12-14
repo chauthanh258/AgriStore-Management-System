@@ -1,13 +1,75 @@
 "use client";
 
 import Link from "next/link";
-import { categories, products } from "../../../data/mock";
+import { useEffect, useState } from "react";
 import { useCart } from "../../../providers/cart-provider";
+import { categoryRepository } from "../../../services/categories/category.repository";
+import { productRepository } from "../../../services/products/product.repository";
 import { ProductGrid } from "../product/product-grid";
 import { fallbackImage } from "../../../lib/formatters";
+import type { Category, Product } from "../../../types/api";
 
 export function HomeSections() {
   const { add } = useCart();
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [featuredProducts, setFeaturedProducts] = useState<Product[]>([]);
+  const [categoryLoading, setCategoryLoading] = useState(true);
+  const [categoryError, setCategoryError] = useState(false);
+  const [productLoading, setProductLoading] = useState(true);
+  const [productError, setProductError] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+
+    categoryRepository
+      .getCategories({ isActive: true })
+      .then((result) => {
+        if (active) setCategories(result.items);
+      })
+      .catch(() => {
+        if (active) {
+          setCategories([]);
+          setCategoryError(true);
+        }
+      })
+      .finally(() => {
+        if (active) setCategoryLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    productRepository
+      .getProducts({
+        isActive: true,
+        isFeatured: true,
+        pageSize: 6,
+        sortBy: "createdAt",
+        sortDirection: "desc"
+      })
+      .then((result) => {
+        if (!active) return;
+        setFeaturedProducts(result.items);
+      })
+      .catch(() => {
+        if (!active) return;
+        setFeaturedProducts([]);
+        setProductError(true);
+      })
+      .finally(() => {
+        if (active) setProductLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
   return (
     <main>
       <section className="mx-auto grid max-w-7xl gap-8 px-6 py-10 lg:grid-cols-[1fr_420px]">
@@ -62,26 +124,40 @@ export function HomeSections() {
           <h2 className="mb-5 mt-1 text-2xl font-bold">
             Danh Mục Nông Sản Nổi Bật
           </h2>
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            {categories.map((category) => (
-              <Link
-                key={category.id}
-                href={`/san-pham?category=${category.id}`}
-                className="rounded-xl bg-[#edf5e9] p-2"
-              >
-                <div
-                  className="h-32 rounded-lg bg-cover bg-center"
-                  style={{
-                    backgroundImage: `url(${category.image || fallbackImage})`
-                  }}
-                />
-                <b className="mt-2 block">{category.name}</b>
-                <small className="text-[var(--muted)]">
-                  {category.description}
-                </small>
-              </Link>
-            ))}
-          </div>
+          {categoryLoading ? (
+            <p className="rounded-xl bg-[#edf5e9] p-6 text-sm text-[var(--muted)]">
+              Đang tải danh mục...
+            </p>
+          ) : categoryError ? (
+            <p className="rounded-xl bg-[#fff4ed] p-6 text-sm text-[#a64220]">
+              Không thể tải danh mục. Vui lòng thử lại sau.
+            </p>
+          ) : categories.length ? (
+            <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+              {categories.slice(0, 4).map((category) => (
+                <Link
+                  key={category.id}
+                  href={`/san-pham?category=${category.id}`}
+                  className="rounded-xl bg-[#edf5e9] p-2"
+                >
+                  <div
+                    className="h-32 rounded-lg bg-cover bg-center"
+                    style={{
+                      backgroundImage: `url(${category.image || fallbackImage})`
+                    }}
+                  />
+                  <b className="mt-2 block">{category.name}</b>
+                  <small className="text-[var(--muted)]">
+                    {category.description || "Khám phá nông sản trong danh mục này"}
+                  </small>
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <p className="rounded-xl bg-[#edf5e9] p-6 text-sm text-[var(--muted)]">
+              Hiện chưa có danh mục nào đang hoạt động.
+            </p>
+          )}
         </div>
       </section>
       <section className="px-6 py-8">
@@ -90,9 +166,31 @@ export function HomeSections() {
             ĐƯỢC YÊU THÍCH NHẤT
           </span>
           <h2 className="mb-5 mt-1 text-2xl font-bold">
-            Nông Sản Bán Chạy Trong Tuần
+            Sản Phẩm Nổi Bật
           </h2>
-          <ProductGrid products={products.slice(0, 4)} onAdd={add} />
+          {productLoading ? (
+            <p className="rounded-xl bg-white p-6 text-sm text-[var(--muted)]">
+              Đang tải sản phẩm nổi bật...
+            </p>
+          ) : productError ? (
+            <p className="rounded-xl bg-[#fff4ed] p-6 text-sm text-[#a64220]">
+              Không thể tải sản phẩm nổi bật. Vui lòng thử lại sau.
+            </p>
+          ) : featuredProducts.length ? (
+            <ProductGrid products={featuredProducts} onAdd={add} />
+          ) : (
+            <p className="rounded-xl bg-white p-6 text-sm text-[var(--muted)]">
+              Hiện chưa có sản phẩm nổi bật.
+            </p>
+          )}
+          <div className="mt-5 text-center">
+            <Link
+              href="/san-pham"
+              className="inline-block rounded-lg border border-[var(--green)] px-5 py-3 text-sm font-bold text-[var(--green)]"
+            >
+              Xem tất cả sản phẩm
+            </Link>
+          </div>
         </div>
       </section>
       <section className="mx-auto grid max-w-7xl gap-8 px-6 py-12 lg:grid-cols-2">

@@ -930,7 +930,7 @@ export default function PurchaseOrdersPage() {
               {purchaseOrderProducts.length === 0 && purchaseOrderForm.details.length === 0 ? (
                 <p className="rounded-lg bg-amber-50 p-3 text-amber-800">Không có sản phẩm đang hoạt động để thêm vào đơn.</p>
               ) : (
-                <div className="space-y-3">
+                <div className="space-y-3 overflow-auto max-h-60">
                   {purchaseOrderForm.details.map((detail, index) => {
                     const selectedProduct = purchaseOrderProducts.find((product) => product.id === detail.productId);
                     const productUnavailable = Boolean(detail.productId && !selectedProduct);
@@ -967,8 +967,8 @@ export default function PurchaseOrdersPage() {
                         <input
                           required
                           type="number"
-                          min="0.001"
-                          step="0.001"
+                          min="1"
+                          step="1"
                           className="mt-1 w-full rounded-lg border bg-white p-3 font-normal"
                           value={detail.quantity}
                           onChange={(event) => updatePurchaseOrderLine(index, { quantity: Number(event.target.value) })}
@@ -979,7 +979,7 @@ export default function PurchaseOrdersPage() {
                           required
                           type="number"
                           min="0"
-                          step="0.01"
+                          step="1"
                           className="mt-1 w-full rounded-lg border bg-white p-3 font-normal"
                           value={detail.unitPrice}
                           onChange={(event) => updatePurchaseOrderLine(index, { unitPrice: event.target.value })}

@@ -102,6 +102,11 @@ public sealed class ApiTestFactory : WebApplicationFactory<Program>
         return client;
     }
 
+    public HttpClient CreateAnonymousClient()
+    {
+        return base.CreateClient();
+    }
+
     public HttpClient CreateClientAs(Guid userId, params string[] roles)
     {
         var client = base.CreateClient();

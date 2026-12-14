@@ -85,7 +85,7 @@ export interface Unit {
   name: string;
   symbol?: string | null;
   abbreviation?: string | null;
-  isActive: boolean;
+  isActive?: boolean;
 }
 
 export interface UnitRequest {
