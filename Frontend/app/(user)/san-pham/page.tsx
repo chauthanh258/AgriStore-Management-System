@@ -6,8 +6,9 @@ import { ProductFilters } from "../../../components/(user)/product/product-filte
 import { ProductGrid } from "../../../components/(user)/product/product-grid";
 import { categoryRepository } from "../../../services/categories/category.repository";
 import { productRepository } from "../../../services/products/product.repository";
+import { unitRepository } from "../../../services/units/unit.service";
 import { useCart } from "../../../providers/cart-provider";
-import type { Category, Product, ProductQuery } from "../../../types/api";
+import type { Category, Product, ProductQuery, Unit } from "../../../types/api";
 
 const pageSize = 9;
 
@@ -17,10 +18,15 @@ function CatalogContent() {
   const router = useRouter();
   const categoryFromUrl = params.get("category");
   const category = categoryFromUrl;
+  const unitFromUrl = params.get("unit");
+  const unit = unitFromUrl;
   const { add } = useCart();
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [units, setUnits] = useState<Unit[]>([]);
+  const [unitLoading, setUnitLoading] = useState(true);
+  const [unitError, setUnitError] = useState(false);
   const [totalCount, setTotalCount] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -48,6 +54,28 @@ function CatalogContent() {
 
   useEffect(() => {
     let active = true;
+    unitRepository
+      .getUnits()
+      .then((result) => {
+        if (active) setUnits(result.items);
+      })
+      .catch(() => {
+        if (active) {
+          setUnits([]);
+          setUnitError(true);
+        }
+      })
+      .finally(() => {
+        if (active) setUnitLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
     const timer = window.setTimeout(() => {
       if (!active) return;
       setLoading(true);
@@ -59,6 +87,7 @@ function CatalogContent() {
           search: query.trim() || undefined,
           isActive: true,
           categoryId: category ?? undefined,
+          unitId: unit ?? undefined,
           minPrice,
           maxPrice,
           isFeatured: params.get("featured") === "true" ? true : undefined,
@@ -86,18 +115,43 @@ function CatalogContent() {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [query, category, minPrice, maxPrice, sortBy, sortDirection, page, params]);
+  }, [query, category, unit, minPrice, maxPrice, sortBy, sortDirection, page, params]);
 
   const selectedCategoryName = useMemo(
     () => categories.find((item) => item.id === category)?.name,
     [categories, category]
   );
 
+  const selectedUnitName = useMemo(
+    () => units.find((item) => item.id === unit)?.name,
+    [units, unit]
+  );
+
   function resetFilters() {
-    selectCategory(null);
+    const nextParams = new URLSearchParams(params.toString());
+    nextParams.delete("category");
+    nextParams.delete("unit");
+    const queryString = nextParams.toString();
+    router.replace(queryString ? `${pathname}?${queryString}` : pathname, {
+      scroll: false
+    });
     setMinPrice(undefined);
     setMaxPrice(undefined);
     setQuery("");
+    setPage(1);
+  }
+
+  function selectUnit(id: string | null) {
+    const nextParams = new URLSearchParams(params.toString());
+    if (id) {
+      nextParams.set("unit", id);
+    } else {
+      nextParams.delete("unit");
+    }
+    const queryString = nextParams.toString();
+    router.replace(queryString ? `${pathname}?${queryString}` : pathname, {
+      scroll: false
+    });
     setPage(1);
   }
 
@@ -164,7 +218,12 @@ function CatalogContent() {
               Khoảng giá ×
             </button>
           )}
-          {(selectedCategoryName || minPrice !== undefined || maxPrice !== undefined || query) && (
+          {selectedUnitName && (
+            <button className="rounded-full bg-[#edf5e9] px-3 py-1 text-[var(--deep)]" onClick={() => selectUnit(null)}>
+              {selectedUnitName} ×
+            </button>
+          )}
+          {(selectedCategoryName || selectedUnitName || minPrice !== undefined || maxPrice !== undefined || query) && (
             <button className="px-2 text-[#a64220] hover:underline" onClick={resetFilters}>Xóa tất cả</button>
           )}
         </div>
@@ -192,10 +251,15 @@ function CatalogContent() {
         <div className="lg:col-span-3">
           <ProductFilters
             categories={categories}
+            units={units}
             selectedCategory={category}
+            selectedUnit={unit}
             minPrice={minPrice}
             maxPrice={maxPrice}
+            unitLoading={unitLoading}
+            unitError={unitError}
             onCategoryChange={selectCategory}
+            onUnitChange={selectUnit}
             onPriceChange={selectPrice}
             onReset={resetFilters}
             onApply={() => setPage(1)}

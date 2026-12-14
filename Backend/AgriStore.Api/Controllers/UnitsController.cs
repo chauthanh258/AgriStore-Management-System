@@ -14,6 +14,7 @@ public sealed class UnitsController(IUnitService unitService) : ControllerBase
 {
     /// <summary>Lấy danh sách đơn vị tính có hỗ trợ tìm kiếm và phân trang.</summary>
     [HttpGet]
+    [AllowAnonymous]
     [ProducesResponseType(typeof(UnitListResponse), StatusCodes.Status200OK)]
     public async Task<ActionResult<UnitListResponse>> GetAll(
         [FromQuery] UnitListQuery query,

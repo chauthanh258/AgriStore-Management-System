@@ -19,6 +19,10 @@ export function SiteHeader() {
   const [searching, setSearching] = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [categoryLoading, setCategoryLoading] = useState(true);
+  const [categoryError, setCategoryError] = useState(false);
+  const [showCategoryMenu, setShowCategoryMenu] = useState(false);
+  const categoryMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -28,11 +32,36 @@ export function SiteHeader() {
         if (active) setCategories(result.items);
       })
       .catch(() => {
-        if (active) setCategories([]);
+        if (active) {
+          setCategories([]);
+          setCategoryError(true);
+        }
+      })
+      .finally(() => {
+        if (active) setCategoryLoading(false);
       });
 
     return () => {
       active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    function handleOutsideClick(event: MouseEvent) {
+      if (!categoryMenuRef.current?.contains(event.target as Node)) {
+        setShowCategoryMenu(false);
+      }
+    }
+
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") setShowCategoryMenu(false);
+    }
+
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleEscape);
     };
   }, []);
 
@@ -183,12 +212,59 @@ export function SiteHeader() {
         <AccountMenu />
       </div>
       <nav className="mx-auto flex h-12 max-w-7xl items-center gap-6 px-6 text-xs text-[#526258]">
-        <Link
-          href="/san-pham"
-          className="rounded-md bg-[var(--mint)] px-3 py-2 font-bold text-[var(--deep)]"
-        >
-          ▦ Tất cả danh mục⌄
-        </Link>
+        <div ref={categoryMenuRef} className="relative">
+          <button
+            type="button"
+            aria-haspopup="true"
+            aria-expanded={showCategoryMenu}
+            aria-controls="category-menu"
+            className="rounded-md bg-[var(--mint)] px-3 py-2 font-bold text-[var(--deep)]"
+            onClick={() => setShowCategoryMenu((value) => !value)}
+          >
+            ▦ Tất cả danh mục⌄
+          </button>
+          {showCategoryMenu && (
+            <div
+              id="category-menu"
+              className="absolute left-0 top-11 z-30 w-72 overflow-hidden rounded-lg border border-[var(--line)] bg-white p-2 shadow-lg"
+            >
+              {categoryLoading ? (
+                <p className="p-3 text-xs text-[var(--muted)]">
+                  Đang tải danh mục...
+                </p>
+              ) : categoryError ? (
+                <p className="p-3 text-xs text-[#a64220]">
+                  Không thể tải danh mục.
+                </p>
+              ) : categories.length ? (
+                <ul>
+                  {categories.map((category) => (
+                    <li key={category.id}>
+                      <Link
+                        href={`/san-pham?category=${category.id}`}
+                        className="block rounded-md px-3 py-2 hover:bg-[#f0f5ec]"
+                        onClick={() => setShowCategoryMenu(false)}
+                      >
+                        {category.name}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="p-3 text-xs text-[var(--muted)]">
+                  Hiện chưa có danh mục nào.
+                </p>
+              )}
+              <Link
+                href="/san-pham"
+                className="mt-2 block rounded-md bg-[var(--mint)] px-3 py-2 font-bold text-[var(--deep)]"
+                onClick={() => setShowCategoryMenu(false)}
+              >
+                Xem tất cả sản phẩm →
+              </Link>
+            </div>
+          )}
+        </div>
         <Link href="/">Trang chủ</Link>
         {categories.map((category) => (
           <Link key={category.id} href={`/san-pham?category=${category.id}`}>

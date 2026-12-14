@@ -165,7 +165,7 @@ GET danh mục công khai; các thao tác tạo/cập nhật/trạng thái/xóa 
 
 | Method | Endpoint | Body/query | Response |
 | --- | --- | --- | --- |
-| GET | `/api/units` | `page`, `pageSize`, `search` | `UnitListResponse` (cần quyền `catalog.manage`) |
+| GET | `/api/units` | `page`, `pageSize`, `search` | `UnitListResponse` (public) |
 | GET | `/api/units/{id}` | - | `UnitResponse` |
 | POST | `/api/units` | `{ name, symbol, description }` | `UnitResponse` |
 | PUT | `/api/units/{id}` | `{ name, symbol, description }` | `UnitResponse` |

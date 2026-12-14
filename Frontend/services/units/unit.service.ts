@@ -5,10 +5,21 @@ import { mockCreateUnit, mockDeleteUnit, mockUnits, mockUpdateUnit } from "../..
 const useMock = process.env.NEXT_PUBLIC_USE_MOCK_API !== "false";
 
 export async function getUnits(search?: string) {
-  const response = await apiClient.get<PaginatedResponse<Unit>>("/api/units", {
-    params: { page: 1, pageSize: 100, search }
+  const pageSize = 100;
+  const firstPageResponse = await apiClient.get<PaginatedResponse<Unit>>("/api/units", {
+    params: { page: 1, pageSize, search }
   });
-  return response.data;
+  const firstPage = firstPageResponse.data;
+  const items = [...firstPage.items];
+
+  for (let page = 2; page <= firstPage.totalPages; page += 1) {
+    const response = await apiClient.get<PaginatedResponse<Unit>>("/api/units", {
+      params: { page, pageSize, search }
+    });
+    items.push(...response.data.items);
+  }
+
+  return { ...firstPage, items };
 }
 
 export async function getUnitById(id: string) {
